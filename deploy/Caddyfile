@@ -1,5 +1,7 @@
 # Ganti kost.contoh.com dengan domain Anda.
 # Caddy mengurus HTTPS (Let's Encrypt) otomatis dan meneruskan header Host asli.
 kost.contoh.com {
+	# Browser selalu memakai HTTPS untuk domain ini (setahun).
+	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy 127.0.0.1:3000
 }

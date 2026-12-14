@@ -1,32 +1,74 @@
 {% extends "base.html" %}
 {% block title %}Kamar - MiyKost{% endblock %}
+{% block layout %}workspace{% endblock %}
 {% block content %}
-<h1>Kamar</h1>
-{% if let Some(msg) = error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
-{% for r in rows %}
-<a class="card room-row" href="/rooms/{{ r.id }}">
-  <div class="row-head">
-    <div class="row-title">
-      <strong>{{ r.name }}</strong>
-      <div class="row-sub">{% if r.payer.is_empty() %}Kosong{% else %}Penanggung jawab: {{ r.payer }}{% endif %}</div>
+<header class="room-masthead">
+  <div class="room-masthead-copy">
+    <div class="workspace-intro">
+      <div class="breadcrumb"><strong>MiyKost</strong><span aria-hidden="true">/</span> Kamar</div>
+      <h1>Kamar</h1>
+      <p>Cek ketersediaan kamar dan kelola penghuni kost.</p>
+      <a href="#tambah-kamar" class="btn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Tambah kamar</a>
     </div>
-    <span class="badge badge-plain">{{ r.occupants }}/3{% if !r.active %} &middot; nonaktif{% endif %}</span>
+    <div class="room-occupancy" aria-label="Filter berdasarkan status hunian">
+      <a href="/rooms?view=terisi#daftar-kamar"><strong>{{ occupied }}</strong><span>Terisi</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a>
+      <a href="/rooms?view=kosong#daftar-kamar"><strong>{{ vacant }}</strong><span>Kosong</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a>
+      <a href="/rooms?view=nonaktif#daftar-kamar"><strong>{{ inactive }}</strong><span>Nonaktif</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a>
+    </div>
   </div>
-  <div class="row-money"><span>Saldo <strong>{{ r.balance }}</strong></span></div>
-</a>
-{% endfor %}
-{% if rows.is_empty() %}<div class="card empty"><p>Belum ada kamar. Tambahkan kamar pertama di bawah.</p></div>{% endif %}
+  <figure class="room-masthead-art"><img src="/static/images/room-interior.webp" width="660" height="440" alt="" fetchpriority="high"></figure>
+</header>
 
-<h2>Tambah kamar</h2>
-<form method="post" action="/rooms" class="card stack">
-  <label>Nama kamar
-    <input type="text" name="name" value="{{ name }}" placeholder="Contoh: Kamar 01" required>
-  </label>
-  <label>Catatan
-    <input type="text" name="note" value="{{ note }}">
-  </label>
-  <button type="submit">Tambah kamar</button>
-</form>
-<p><a class="back" href="/tenants/past">Penghuni yang sudah keluar
-  <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a></p>
+<section class="sheet room-directory" id="daftar-kamar" aria-labelledby="room-directory-title">
+  <div class="workspace-heading"><div><h2 id="room-directory-title">Daftar kamar</h2><p>{{ rows.len() }} kamar ditampilkan</p></div></div>
+  <form class="list-filters room-filters" method="get" action="/rooms#daftar-kamar" aria-label="Filter kamar">
+    <label>Cari kamar atau penghuni<input type="search" name="q" value="{{ query }}" placeholder="Contoh: Kamar 01 atau Andi"></label>
+    <label><span id="room-status-label">Status kamar</span>
+      <select name="view" aria-labelledby="room-status-label">
+        <option value="">Semua kamar</option>
+        <option value="terisi"{% if view == "terisi" %} selected{% endif %}>Terisi</option>
+        <option value="kosong"{% if view == "kosong" %} selected{% endif %}>Kosong</option>
+        <option value="nonaktif"{% if view == "nonaktif" %} selected{% endif %}>Nonaktif</option>
+      </select>
+    </label>
+    <button type="submit">Terapkan</button>
+  </form>
+  {% if rows.is_empty() %}
+    <div class="workspace-empty">
+      {% if view.is_empty() && query.is_empty() %}
+      <strong>Belum ada kamar</strong><p>Tambahkan kamar pertama untuk mulai mencatat penghuni.</p><a class="text-link" href="#tambah-kamar">Tambah kamar</a>
+      {% else %}
+      <strong>Tidak ada kamar yang cocok</strong><p>Coba ubah pencarian atau status kamar.</p><a class="text-link" href="/rooms#daftar-kamar">Lihat semua kamar</a>
+      {% endif %}
+    </div>
+  {% else %}
+    <div class="room-directory-grid">
+    {% for r in rows %}
+      <article class="directory-card">
+        <div class="directory-top">
+          <span class="workspace-tile" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M2 4v16M2 9h17a3 3 0 0 1 3 3v8M2 17h20M7 9v8"/></svg></span>
+          <span class="badge {{ r.badge }}">{{ r.state }}</span>
+        </div>
+        <h3><a href="/rooms/{{ r.id }}">{{ r.name }}</a></h3>
+        <p>{% if !r.payer.is_empty() %}{{ r.payer }}{% else if r.occupants > 0 %}Penanggung jawab belum ditentukan{% else if r.active %}Siap dihuni{% else %}Kamar nonaktif{% endif %}</p>
+        <dl>
+          <div><dt>Penghuni</dt><dd>{{ r.occupants }} / 3</dd></div>
+          <div><dt>Saldo uang muka</dt><dd>{{ r.balance }}</dd></div>
+        </dl>
+        <a class="text-link" href="/rooms/{{ r.id }}" aria-label="Lihat detail {{ r.name }}">Lihat detail <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+      </article>
+    {% endfor %}
+    </div>
+  {% endif %}
+</section>
+
+<section class="sheet room-create" id="tambah-kamar" aria-labelledby="room-create-title">
+  <div class="workspace-heading"><h2 id="room-create-title">Tambah kamar</h2><a class="text-link" href="/tenants/past">Riwayat penghuni <span aria-hidden="true">↗</span></a></div>
+  {% if let Some(msg) = error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
+  <form method="post" action="/rooms#tambah-kamar" class="list-filters room-filters">
+    <label>Nama kamar<input type="text" name="name" value="{{ name }}" placeholder="Contoh: Kamar 01" required></label>
+    <label>Catatan<input type="text" name="note" value="{{ note }}" placeholder="Opsional"></label>
+    <button type="submit">Tambah kamar</button>
+  </form>
+</section>
 {% endblock %}

@@ -1,33 +1,63 @@
 {% extends "base.html" %}
 {% block title %}Pengeluaran - MiyKost{% endblock %}
+{% block layout %}workspace{% endblock %}
 {% block content %}
-<h1>Pengeluaran</h1>
-<nav class="period-nav" aria-label="Pilih bulan">
-  <a href="/expenses?period={{ prev }}" aria-label="Bulan sebelumnya"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
-  <strong>{{ label }}</strong>
-  <a href="/expenses?period={{ next }}" aria-label="Bulan berikutnya"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a>
-</nav>
-<div class="card total-line">
-  <span class="muted">Total bulan ini</span>
-  <strong>{{ total }}</strong>
-</div>
-<p><a href="/expenses/new" class="btn btn-block">
-  <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-  Tambah pengeluaran</a></p>
-{% if rows.is_empty() %}<div class="card empty"><p>Belum ada pengeluaran bulan ini.</p></div>{% else %}
-<div class="card">
-  {% for row in rows %}
-  <div class="list-row">
-    <div>
-      <strong>{{ row.category }}</strong>
-      <div class="muted">{{ row.date }}{% if !row.note.is_empty() %} &middot; {{ row.note }}{% endif %}</div>
-    </div>
-    <div>
-      <strong class="num">{{ row.amount }}</strong>
-      <div><a href="/expenses/{{ row.id }}/edit" class="link-sm">Ubah</a></div>
-    </div>
+<header class="workspace-title expenses-title">
+  <div class="workspace-intro">
+    <div class="breadcrumb"><strong>MiyKost</strong><span aria-hidden="true">/</span> Pengeluaran</div>
+    <h1>Pengeluaran</h1>
   </div>
-  {% endfor %}
+  <div class="expenses-title-actions">
+    <nav class="period-nav" aria-label="Pilih bulan">
+      <a href="/expenses?period={{ prev }}" aria-label="Bulan sebelumnya"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
+      <strong>{{ label }}</strong>
+      <a href="/expenses?period={{ next }}" aria-label="Bulan berikutnya"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a>
+    </nav>
+    <a href="/expenses/new" class="btn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Tambah pengeluaran</a>
+  </div>
+</header>
+
+<div class="expenses-workspace">
+  <section class="expenses-overview" aria-labelledby="expenses-overview-title">
+    <div class="expenses-art"><img src="/static/images/expenses-wallet.webp" width="660" height="440" alt=""></div>
+    <div class="expenses-overview-copy">
+      <h2 id="expenses-overview-title">Total pengeluaran</h2>
+      <strong>{{ total }}</strong>
+      <span>{{ label }} · {{ rows.len() }} transaksi</span>
+    </div>
+  </section>
+  <section class="sheet expenses-history" aria-labelledby="expense-list-title">
+    <div class="workspace-heading"><div><h2 id="expense-list-title">Riwayat pengeluaran</h2><p>{{ rows.len() }} transaksi tercatat</p></div></div>
+    {% if rows.is_empty() %}
+    <div class="workspace-empty"><strong>Belum ada pengeluaran bulan ini.</strong><p>Pengeluaran yang kamu catat akan muncul di sini.</p></div>
+    {% else %}
+    <ul class="transaction-list">
+      {% for row in rows %}
+      <li class="transaction-row">
+        <span class="workspace-tile" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M19 7V4H5a2 2 0 0 0 0 4h15v12H5a2 2 0 0 1-2-2V6m17 6h-4a2 2 0 0 0 0 4h4"/></svg></span>
+        <div><strong>{{ row.category }}</strong><small>{{ row.date }}{% if !row.note.is_empty() %} · {{ row.note }}{% endif %}</small></div>
+        <strong class="num">{{ row.amount }}</strong>
+        <a href="/expenses/{{ row.id }}/edit" class="text-link" aria-label="Ubah pengeluaran {{ row.category }} tanggal {{ row.date }}">Ubah</a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+
+  <section class="sheet expenses-breakdown" aria-labelledby="expense-breakdown-title">
+    <div class="workspace-heading"><div><h2 id="expense-breakdown-title">Per kategori</h2><p>Diurutkan dari pengeluaran terbesar</p></div></div>
+    {% if spending.is_empty() %}
+    <p class="sheet-note">Rincian kategori muncul setelah ada transaksi.</p>
+    {% else %}
+    <ul class="spending-list">
+      {% for item in spending %}
+      <li>
+        <div><strong>{{ item.name }}</strong><strong class="num">{{ item.amount }}</strong></div>
+        <span class="spending-meter" role="meter" aria-label="{{ item.name }}, persentase dari pengeluaran" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ item.percent }}"><span style="width: {{ item.percent }}%"></span></span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
 </div>
-{% endif %}
 {% endblock %}

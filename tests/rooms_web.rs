@@ -97,6 +97,21 @@ async fn create_room_then_list_shows_it() {
 }
 
 #[tokio::test]
+async fn room_directory_filters_by_occupancy_and_any_current_resident() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    let occupied = new_room(&pool, "Bilik Timur").await;
+    new_room(&pool, "Bilik Barat").await;
+    tenant(&pool, occupied, "Budi").await;
+    tenant(&pool, occupied, "Sari Widya").await;
+
+    let html = body(get(&app, &cookie, "/rooms?q=sari+widya").await).await;
+    assert!(html.contains("Bilik Timur") && !html.contains("Bilik Barat"));
+    let html = body(get(&app, &cookie, "/rooms?view=kosong").await).await;
+    assert!(html.contains("Bilik Barat") && !html.contains("Bilik Timur"));
+}
+
+#[tokio::test]
 async fn duplicate_room_name_is_400_and_keeps_input() {
     let (app, pool) = common::test_app().await;
     let cookie = common::login(&app, &pool).await;

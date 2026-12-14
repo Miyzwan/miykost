@@ -147,6 +147,17 @@ async fn december_totals() {
     );
     assert_eq!(r.expense_by_category, vec![("Listrik".to_string(), 300000)]);
     assert_eq!(r.saldo_held, 750000 + 800000);
+
+    let flow = reports::cash_flow(&mut conn, p("2026-11"), p("2027-01"))
+        .await
+        .unwrap();
+    assert_eq!(flow.len(), 3);
+    assert_eq!((flow[0].0, flow[0].1.income), (p("2026-11"), 100000));
+    assert_eq!(
+        (flow[1].1.income, flow[1].1.expenses, flow[1].1.refunds),
+        (r.income_total, r.expense_total, r.refunds_total)
+    );
+    assert_eq!((flow[2].0, flow[2].1.income), (p("2027-01"), 0));
 }
 
 #[tokio::test]
@@ -365,4 +376,37 @@ async fn voided_payment_excluded_from_report_and_csv() {
     );
     let csv = reports::month_csv(&r);
     assert!(!csv.contains("qris"), "{csv}");
+    let flow = reports::cash_flow(&mut conn, p("2026-12"), p("2026-12"))
+        .await
+        .unwrap();
+    assert_eq!(flow[0].1.income, r.income_total);
+}
+
+#[tokio::test]
+async fn csv_neutralizes_spreadsheet_formulas() {
+    let (_app, pool) = common::test_app().await;
+    spend(
+        &pool,
+        "2026-12-07",
+        "Listrik",
+        300000,
+        "=HYPERLINK(\"http://x\")",
+    )
+    .await;
+    spend(&pool, "2026-12-08", "Air", 1000, "+62 tagihan").await;
+    spend(&pool, "2026-12-09", "Air", 1000, "-diskon").await;
+    spend(&pool, "2026-12-10", "Air", 1000, "@SUM(A1)").await;
+    let mut conn = pool.acquire().await.unwrap();
+    let r = reports::month_report(&mut conn, p("2026-12"))
+        .await
+        .unwrap();
+    let csv = reports::month_csv(&r);
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(
+        lines[1],
+        "2026-12-07,pengeluaran,,Listrik,300000,\"'=HYPERLINK(\"\"http://x\"\")\""
+    );
+    assert_eq!(lines[2], "2026-12-08,pengeluaran,,Air,1000,'+62 tagihan");
+    assert_eq!(lines[3], "2026-12-09,pengeluaran,,Air,1000,'-diskon");
+    assert_eq!(lines[4], "2026-12-10,pengeluaran,,Air,1000,'@SUM(A1)");
 }

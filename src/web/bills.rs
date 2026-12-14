@@ -1,20 +1,212 @@
+use super::home::refresh_bills;
 use super::rooms::{bad_request, begin_write, parse_date, redirect_room, ymd};
 use super::{AppState, render};
 use crate::error::{AppError, AppResult};
-use crate::ledger;
-use crate::money::{format_rupiah, parse_rupiah};
+use crate::ledger::{self, PayState};
+use crate::money::{Rupiah, format_rupiah, parse_rupiah};
 use crate::period::{Period, format_date_id, today_wib};
 use crate::rooms::{self, MAX_OCCUPANTS};
-use crate::settings;
+use crate::{settings, wa};
 use askama::Template;
 use axum::{
     Form,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
 use sqlx::SqliteConnection;
+use std::collections::BTreeSet;
+
+struct BillLine {
+    id: i64,
+    room_id: i64,
+    room: String,
+    payer: String,
+    period: String,
+    due_date: chrono::NaiveDate,
+    due: String,
+    amount: String,
+    paid: String,
+    remaining: String,
+    open: bool,
+    late: bool,
+    badge: &'static str,
+    class: &'static str,
+    reminder: Option<String>,
+}
+
+struct PeriodOption {
+    value: String,
+    label: String,
+    selected: bool,
+}
+
+#[derive(Template)]
+#[template(path = "bills.html")]
+struct BillsTemplate {
+    rows: Vec<BillLine>,
+    periods: Vec<PeriodOption>,
+    search: String,
+    status: &'static str,
+    outstanding: String,
+    overdue_amount: String,
+    overdue_count: usize,
+    approaching_count: usize,
+    paid_count: usize,
+    configured: bool,
+}
+
+#[derive(Deserialize)]
+pub struct BillFilters {
+    q: Option<String>,
+    period: Option<String>,
+    status: Option<String>,
+}
+
+pub async fn list(
+    State(state): State<AppState>,
+    Query(filters): Query<BillFilters>,
+) -> AppResult<Response> {
+    let today = today_wib();
+    let period = filters.period.as_deref().unwrap_or_default().trim();
+    let selected = if period.is_empty() {
+        None
+    } else {
+        Some(
+            Period::parse(period)
+                .ok_or_else(|| AppError::BadRequest("Bulan tidak valid".into()))?,
+        )
+    };
+    let status = match filters.status.as_deref() {
+        Some("late") => "late",
+        Some("partial") => "partial",
+        Some("paid") => "paid",
+        Some("all") => "all",
+        _ => "open",
+    };
+    let search = filters.q.as_deref().unwrap_or_default().trim();
+    let needle = search.to_lowercase();
+    let mut conn = state.pool.acquire().await?;
+    let prefs = settings::load(&mut conn).await?;
+    let configured = prefs.start_period.is_some();
+    if configured {
+        drop(conn);
+        refresh_bills(&state, today).await?;
+        conn = state.pool.acquire().await?;
+    }
+    let mut all_periods = BTreeSet::from([Period::of(today)]);
+    all_periods.extend(selected);
+    let mut outstanding: Rupiah = 0;
+    let mut overdue_amount: Rupiah = 0;
+    let (mut overdue_count, mut approaching_count, mut paid_count) = (0, 0, 0);
+    let mut rows = Vec::new();
+    for room in rooms::list_rooms(&mut conn).await? {
+        let bills = ledger::room_bills(&mut conn, room.id).await?;
+        if bills.is_empty() {
+            continue;
+        }
+        let payer = rooms::payer(&mut conn, room.id, today).await?;
+        let room_matches = room.name.to_lowercase().contains(&needle);
+        for bill in bills.into_iter().filter(|bill| !bill.voided) {
+            all_periods.insert(bill.period);
+            if selected.is_some_and(|period| bill.period != period) {
+                continue;
+            }
+            // A newer tenant may have moved into a room with old unpaid bills.
+            let responsible = payer
+                .as_ref()
+                .filter(|person| person.check_in <= bill.period.last_day());
+            let payer_name = responsible.map_or("", |person| person.name.as_str());
+            if !room_matches && !payer_name.to_lowercase().contains(&needle) {
+                continue;
+            }
+            let billing = ledger::status(bill.amount, bill.paid, bill.due_date, today);
+            let open = billing.state != PayState::Paid;
+            let remaining = (bill.amount - bill.paid).max(0);
+            outstanding += remaining;
+            if billing.late {
+                overdue_count += 1;
+                overdue_amount += remaining;
+            } else if open {
+                approaching_count += 1;
+            } else {
+                paid_count += 1;
+            }
+            let visible = match status {
+                "late" => billing.late,
+                "partial" => billing.state == PayState::Partial,
+                "paid" => !open,
+                "all" => true,
+                _ => open,
+            };
+            if !visible {
+                continue;
+            }
+            let (badge, class) = match (billing.state, billing.late) {
+                (PayState::Paid, _) => ("Lunas", "badge-lunas"),
+                (PayState::Partial, true) => ("Telat · Sebagian", "badge-telat"),
+                (_, true) => ("Telat", "badge-telat"),
+                (PayState::Partial, false) => ("Sebagian", "badge-sebagian"),
+                (PayState::Unpaid, false) => ("Belum lunas", "badge-belum"),
+            };
+            let label = bill.period.label();
+            let due = format_date_id(bill.due_date);
+            let remaining = format_rupiah(remaining);
+            let reminder = responsible.filter(|_| open).and_then(|person| {
+                let text = wa::render_template(
+                    &prefs.wa_template,
+                    &person.name,
+                    &room.name,
+                    &label,
+                    &remaining,
+                    &due,
+                );
+                wa::wa_link(&person.phone, &text)
+            });
+            rows.push(BillLine {
+                id: bill.id,
+                room_id: room.id,
+                room: room.name.clone(),
+                payer: payer_name.to_string(),
+                period: label,
+                due_date: bill.due_date,
+                due,
+                amount: format_rupiah(bill.amount),
+                paid: format_rupiah(bill.paid),
+                remaining,
+                open,
+                late: billing.late,
+                badge,
+                class,
+                reminder,
+            });
+        }
+    }
+    rows.sort_by_key(|row| (!row.late, !row.open, row.due_date));
+    let periods = all_periods
+        .into_iter()
+        .rev()
+        .map(|period| PeriodOption {
+            value: period.to_string(),
+            label: period.label(),
+            selected: Some(period) == selected,
+        })
+        .collect();
+    Ok(render(&BillsTemplate {
+        rows,
+        periods,
+        search: search.to_string(),
+        status,
+        outstanding: format_rupiah(outstanding),
+        overdue_amount: format_rupiah(overdue_amount),
+        overdue_count,
+        approaching_count,
+        paid_count,
+        configured,
+    })?
+    .into_response())
+}
 
 #[derive(Template)]
 #[template(path = "bill_form.html")]

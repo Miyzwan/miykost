@@ -1,61 +1,79 @@
 {% extends "base.html" %}
 {% block title %}Laporan - MiyKost{% endblock %}
+{% block layout %}workspace{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>Laporan</h1>
-  <a href="/reports.csv?period={{ period }}" class="btn secondary btn-sm">
-    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
-    Unduh CSV</a>
-</div>
-<nav class="period-nav" aria-label="Pilih bulan">
-  <a href="/reports?period={{ prev }}" aria-label="Bulan sebelumnya"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
-  <strong>{{ label }}</strong>
-  <a href="/reports?period={{ next }}" aria-label="Bulan berikutnya"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a>
-</nav>
-
-<section class="card summary" aria-label="Selisih">
-  <span class="label">Selisih</span>
-  <span class="big">{{ net }}</span>
-  <span class="of">Pemasukan bersih {{ net_income }} &middot; Pengeluaran {{ expense_total }}</span>
-</section>
-
-<h2>Pemasukan (kas)</h2>
-<div class="table-wrap">
-<table>
-  <tbody>
-  {% for l in income %}<tr><td>{{ l.label }}</td><td class="num">{{ l.amount }}</td></tr>{% endfor %}
-  <tr class="total"><td>Total pemasukan</td><td class="num">{{ income_total }}</td></tr>
-  <tr><td>Pengembalian uang muka</td><td class="num">{{ refunds_total }}</td></tr>
-  <tr class="total"><td>Pemasukan bersih</td><td class="num">{{ net_income }}</td></tr>
-  </tbody>
-</table>
-</div>
-
-<h2>Pengeluaran</h2>
-<div class="table-wrap">
-<table>
-  <tbody>
-  {% for l in expenses %}<tr><td>{{ l.label }}</td><td class="num">{{ l.amount }}</td></tr>{% endfor %}
-  <tr class="total"><td>Total pengeluaran</td><td class="num">{{ expense_total }}</td></tr>
-  </tbody>
-</table>
-</div>
-
-<div class="card">
-  <div class="kv"><span class="muted">Uang muka dipegang (saat ini)</span><strong>{{ saldo_held }}</strong></div>
-  <div class="kv"><span class="muted">Tagihan periode ini</span><strong>{{ billed_total }}</strong></div>
-  <div class="kv"><span class="muted">Sudah dibayar</span><strong>{{ billed_paid }} dari {{ billed_total }}</strong></div>
-</div>
-
-<h2>Pembayaran diterima</h2>
-{% if payments.is_empty() %}<div class="card empty"><p>Belum ada pembayaran bulan ini.</p></div>{% else %}
-<div class="card">
-  {% for p in payments %}
-  <div class="list-row">
-    <div><strong>{{ p.room }}</strong><div class="muted">{{ p.date }} &middot; {{ p.method }}</div></div>
-    <div><strong class="num">{{ p.amount }}</strong></div>
+<header class="workspace-hero workspace-hero-reports">
+  <div class="workspace-intro">
+    <div class="breadcrumb"><strong>MiyKost</strong><span aria-hidden="true">/</span> Laporan</div>
+    <h1>Laporan</h1>
+    <div class="hero-total"><span>Selisih kas · {{ label }}</span><strong>{{ net }}</strong></div>
+    <a href="/reports.csv?period={{ period }}" class="btn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m9 12v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5"/></svg>Unduh CSV</a>
   </div>
-  {% endfor %}
+  <img src="/static/images/report-bars.webp" width="660" height="440" alt="" fetchpriority="high">
+</header>
+
+<div class="workspace-period">
+  <nav class="period-nav" aria-label="Pilih bulan">
+    <a href="/reports?period={{ prev }}" aria-label="Bulan sebelumnya"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
+    <strong>{{ label }}</strong>
+    <a href="/reports?period={{ next }}" aria-label="Bulan berikutnya"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a>
+  </nav>
 </div>
-{% endif %}
+
+<div class="workspace-metrics" aria-label="Ringkasan kas">
+  <div class="workspace-metric metric-green"><span>Pemasukan</span><strong>{{ income_total }}</strong><small>pembayaran yang diterima</small></div>
+  <div class="workspace-metric metric-warn"><span>Pengeluaran</span><strong>{{ expense_total }}</strong><small>biaya operasional</small></div>
+  <div class="workspace-metric"><span>Pengembalian uang muka</span><strong>{{ refunds_total }}</strong><small>saldo yang dikembalikan ke penghuni</small></div>
+</div>
+
+<div class="sheet-columns report-columns">
+  <section class="sheet" aria-labelledby="report-income-title">
+    <div class="workspace-heading"><div><h2 id="report-income-title">Rincian pemasukan</h2><p>Menurut metode pembayaran</p></div></div>
+    <dl class="ledger-lines">
+      {% for l in income %}<div><dt>{{ l.label }}</dt><dd>{{ l.amount }}</dd></div>{% endfor %}
+      <div><dt>Total pemasukan</dt><dd>{{ income_total }}</dd></div>
+      <div><dt>Pengembalian uang muka</dt><dd>{{ refunds_total }}</dd></div>
+      <div class="ledger-total"><dt>Pemasukan bersih</dt><dd>{{ net_income }}</dd></div>
+    </dl>
+  </section>
+
+  <section class="sheet" aria-labelledby="report-expense-title">
+    <div class="workspace-heading"><div><h2 id="report-expense-title">Rincian pengeluaran</h2><p>Menurut kategori biaya</p></div></div>
+    {% if expenses.is_empty() %}<p class="sheet-note">Belum ada pengeluaran bulan ini.</p>{% endif %}
+    <dl class="ledger-lines">
+      {% for l in expenses %}<div><dt>{{ l.label }}</dt><dd>{{ l.amount }}</dd></div>{% endfor %}
+      <div class="ledger-total"><dt>Total pengeluaran</dt><dd>{{ expense_total }}</dd></div>
+    </dl>
+  </section>
+</div>
+
+<div class="sheet-columns">
+  <section class="sheet" aria-labelledby="report-payments-title">
+    <div class="workspace-heading"><div><h2 id="report-payments-title">Pembayaran diterima</h2><p>{{ payments.len() }} transaksi pada {{ label }}</p></div></div>
+    {% if payments.is_empty() %}
+    <div class="workspace-empty"><strong>Belum ada pembayaran bulan ini.</strong></div>
+    {% else %}
+    <ul class="transaction-list">
+      {% for p in payments %}
+      <li class="transaction-row transaction-income">
+        <span class="workspace-tile" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M12 4v14m-5-5 5 5 5-5m-13 7h16"/></svg></span>
+        <div><strong>{{ p.room }}</strong><small>{{ p.date }} · {{ p.method }}</small></div>
+        <strong class="num">{{ p.amount }}</strong>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+
+  <section class="sheet" aria-labelledby="report-bill-title">
+    <div class="workspace-heading"><div><h2 id="report-bill-title">Pelunasan tagihan</h2><p>Status tagihan untuk {{ label }}</p></div></div>
+    <dl class="ledger-lines">
+      <div><dt>Tagihan periode ini</dt><dd>{{ billed_total }}</dd></div>
+      <div><dt>Sudah terbayar</dt><dd>{{ billed_paid }}</dd></div>
+      <div class="ledger-total"><dt>Belum terbayar</dt><dd>{{ billed_remaining }}</dd></div>
+      <div><dt>Uang muka dipegang (saat ini)</dt><dd>{{ saldo_held }}</dd></div>
+    </dl>
+    <a class="text-link" href="/bills?period={{ period }}&amp;status=all">Lihat tagihan periode ini <span aria-hidden="true">↗</span></a>
+  </section>
+</div>
 {% endblock %}

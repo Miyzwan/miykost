@@ -96,15 +96,17 @@ pub async fn login(
             .fetch_optional(&state.pool)
             .await?;
     let password = form.password;
-    let user_id = match row {
-        Some((id, hash)) => {
-            let _permit = state.login_limiter.verify_permit().await;
-            let ok = tokio::task::spawn_blocking(move || auth::verify_password(&password, &hash))
-                .await
-                .map_err(|e| AppError::Internal(e.into()))?;
-            ok.then_some(id)
-        }
-        None => None,
+    let user_id = {
+        let _permit = state.login_limiter.verify_permit().await;
+        tokio::task::spawn_blocking(move || match row {
+            Some((id, hash)) => auth::verify_password(&password, &hash).then_some(id),
+            None => {
+                auth::verify_dummy_password(&password);
+                None
+            }
+        })
+        .await
+        .map_err(|e| AppError::Internal(e.into()))?
     };
     let Some(user_id) = user_id else {
         return login_page(StatusCode::OK, Some("Username atau password salah"));

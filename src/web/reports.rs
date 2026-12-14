@@ -67,6 +67,7 @@ struct ReportTemplate {
     saldo_held: String,
     billed_total: String,
     billed_paid: String,
+    billed_remaining: String,
     payments: Vec<PayLine>,
 }
 
@@ -107,6 +108,7 @@ pub async fn report(
         saldo_held: format_rupiah(r.saldo_held),
         billed_total: format_rupiah(r.billed_total),
         billed_paid: format_rupiah(r.billed_paid),
+        billed_remaining: format_rupiah(r.billed_total - r.billed_paid),
         payments: r
             .payments
             .iter()

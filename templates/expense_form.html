@@ -1,7 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Pengeluaran - MiyKost{% endblock %}
 {% block content %}
-<h1>{% if id.is_some() %}Ubah pengeluaran{% else %}Tambah pengeluaran{% endif %}</h1>
+<header class="workspace-hero workspace-hero-expenses compact-hero">
+  <div class="workspace-intro">
+    <a class="text-link" href="/expenses"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Semua pengeluaran</a>
+    <h1>{% if id.is_some() %}Ubah pengeluaran{% else %}Tambah pengeluaran{% endif %}</h1>
+  </div>
+  <img src="/static/images/expenses-wallet.webp" width="660" height="440" alt="">
+</header>
 {% if let Some(msg) = error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
 <form method="post" action="{% if let Some(id) = id %}/expenses/{{ id }}/edit{% else %}/expenses/new{% endif %}" class="card stack">
   <label>Tanggal

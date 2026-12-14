@@ -6,6 +6,7 @@
 
 use chrono::NaiveDate;
 use sqlx::{Row, SqliteConnection};
+use std::collections::BTreeMap;
 
 use crate::error::{AppError, AppResult};
 use crate::expenses::{self, Expense};
@@ -52,6 +53,61 @@ pub struct MonthReport {
     pub payments: Vec<PaymentRow>,
     pub refunds: Vec<RefundRow>,
     pub expenses: Vec<Expense>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CashTotals {
+    pub income: Rupiah,
+    pub expenses: Rupiah,
+    pub refunds: Rupiah,
+}
+
+/// Cash movements by month, including each month without transactions.
+pub async fn cash_flow(
+    conn: &mut SqliteConnection,
+    start: Period,
+    end: Period,
+) -> AppResult<Vec<(Period, CashTotals)>> {
+    let rows: Vec<(String, Rupiah, Rupiah, Rupiah)> = sqlx::query_as(
+        "SELECT substr(day, 1, 7) AS month, sum(income), sum(expenses), sum(refunds)
+         FROM (
+             SELECT received_on AS day, amount AS income, 0 AS expenses, 0 AS refunds
+             FROM payments WHERE voided = 0 AND received_on >= ?1 AND received_on < ?2
+             UNION ALL
+             SELECT spent_on, 0, amount, 0 FROM expenses WHERE spent_on >= ?1 AND spent_on < ?2
+             UNION ALL
+             SELECT settled_on, 0, 0, amount FROM settlements
+             WHERE kind = 'refund' AND settled_on >= ?1 AND settled_on < ?2
+         ) GROUP BY month ORDER BY month",
+    )
+    .bind(format!("{start}-01"))
+    .bind(format!("{}-01", end.next()))
+    .fetch_all(conn)
+    .await?;
+
+    let mut totals_by_month: BTreeMap<_, _> = rows
+        .into_iter()
+        .map(|(month, income, expenses, refunds)| {
+            (
+                month,
+                CashTotals {
+                    income,
+                    expenses,
+                    refunds,
+                },
+            )
+        })
+        .collect();
+    let periods =
+        std::iter::successors(Some(start), |period| (*period < end).then(|| period.next()));
+    Ok(periods
+        .map(|period| {
+            let totals = totals_by_month
+                .remove(&period.to_string())
+                .unwrap_or_default();
+            (period, totals)
+        })
+        .collect())
 }
 
 fn date(s: &str) -> AppResult<NaiveDate> {
@@ -118,17 +174,7 @@ pub async fn month_report(conn: &mut SqliteConnection, period: Period) -> AppRes
 
     let expense_list = expenses::list_month(conn, period).await?;
     let expense_total: Rupiah = expense_list.iter().map(|e| e.amount).sum();
-    let mut expense_by_category: Vec<(String, Rupiah)> = Vec::new();
-    for e in &expense_list {
-        match expense_by_category
-            .iter_mut()
-            .find(|(n, _)| *n == e.category)
-        {
-            Some((_, t)) => *t += e.amount,
-            None => expense_by_category.push((e.category.clone(), e.amount)),
-        }
-    }
-    expense_by_category.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let expense_by_category = expenses::totals_by_category(&expense_list);
 
     let mut saldo_held = 0;
     for room in rooms::list_rooms(conn).await? {
@@ -159,10 +205,17 @@ pub async fn month_report(conn: &mut SqliteConnection, period: Period) -> AppRes
 }
 
 fn csv_field(s: &str) -> String {
+    // A leading = + - @ (or tab/CR) makes Excel/Sheets run the cell as a
+    // formula; a leading quote keeps it plain text (CSV injection).
+    let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{s}")
+    } else {
+        s.to_string()
+    };
     if s.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
-        s.to_string()
+        s
     }
 }
 

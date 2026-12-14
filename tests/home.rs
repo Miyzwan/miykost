@@ -121,7 +121,9 @@ async fn home_lists_late_first() {
     let i_paid = html.find("A-Lunas").expect("paid room");
     assert!(i_late < i_paid, "late room must come first");
     assert!(html.contains("TELAT"));
-    assert!(html.contains("https://wa.me/6281234567891?text="));
+    assert!(!html.contains("class=\"dashboard-room-grid\""));
+    let bills = body(get(&app, &cookie, "/bills").await).await;
+    assert!(bills.contains("https://wa.me/6281234567891?text="));
 }
 
 #[tokio::test]
@@ -135,6 +137,7 @@ async fn pay_all_twice_one_payment() {
     let uri = format!("/rooms/{room}/pay-all");
     let res = post(&app, &cookie, &uri, "method=qris").await;
     assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()["hx-refresh"], "true");
     let res = post(&app, &cookie, &uri, "method=qris").await;
     assert_eq!(res.status(), StatusCode::OK);
     let html = body(res).await;
@@ -235,8 +238,118 @@ async fn home_labels_and_room_links() {
     set_start(&pool, Period::of(today_wib()), 10).await;
     let room = room_with_tenant(&pool, "01", "Andi", "081234567890").await;
     let html = body(get(&app, &cookie, "/").await).await;
-    assert!(html.contains("Selisih (kas)"), "{html}");
+    assert!(html.contains("Selisih kas"), "{html}");
     assert!(html.contains(&format!("href=\"/rooms/{room}\"")), "{html}");
+}
+
+#[tokio::test]
+async fn tagihan_default_lists_old_debt_and_status_and_period_filters_work() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    let today = today_wib();
+    let current = Period::of(today);
+    let older = current.prev();
+    set_start(&pool, current, 10).await;
+    let overdue = room_with_tenant(&pool, "Arsip-01", "Nisa Lama", "081234567890").await;
+    let paid = room_with_tenant(&pool, "Lunas-02", "Rahmat", "081234567891").await;
+    {
+        let mut tx = pool.begin().await.unwrap();
+        ledger::create_bill(&mut tx, overdue, older, 700_000, 1, older.day(10))
+            .await
+            .unwrap();
+        ledger::record_payment(
+            &mut tx,
+            overdue,
+            today,
+            200_000,
+            ledger::Method::Cash,
+            "",
+            None,
+        )
+        .await
+        .unwrap();
+        ledger::create_bill(&mut tx, paid, current, 750_000, 1, current.day(10))
+            .await
+            .unwrap();
+        ledger::record_payment(
+            &mut tx,
+            paid,
+            today,
+            750_000,
+            ledger::Method::Cash,
+            "",
+            None,
+        )
+        .await
+        .unwrap();
+        let voided = ledger::create_bill(&mut tx, paid, older, 123_456, 1, older.day(10))
+            .await
+            .unwrap()
+            .expect("new old bill");
+        ledger::void_bill(&mut tx, voided).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    let res = get(&app, &cookie, "/bills").await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let html = body(res).await;
+    assert!(html.contains("Rp500.000") && html.contains("Nisa Lama"));
+    assert!(html.contains(&format!("/rooms/{overdue}/payments/new")));
+    assert!(html.contains("https://wa.me/6281234567890?text="));
+    assert!(!html.contains("Rp123.456") && !html.contains("Rahmat"));
+
+    let res = get(
+        &app,
+        &cookie,
+        &format!("/bills?period={older}&status=partial&q=NISA"),
+    )
+    .await;
+    let html = body(res).await;
+    assert!(html.contains("Nisa Lama") && html.contains("Rp200.000"));
+    let html = body(
+        get(
+            &app,
+            &cookie,
+            &format!("/bills?period={current}&status=paid"),
+        )
+        .await,
+    )
+    .await;
+    assert!(html.contains("Rahmat") && !html.contains("Nisa Lama"));
+}
+
+#[tokio::test]
+async fn home_filters_rooms_and_keeps_chart_period() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    set_start(&pool, Period::of(today_wib()), 10).await;
+    let occupied = room_with_tenant(&pool, "01", "Andi", "081234567890").await;
+    let vacant = {
+        let mut conn = pool.acquire().await.unwrap();
+        rooms::check_in(
+            &mut conn,
+            occupied,
+            rooms::NewTenant {
+                name: "Nadia Putri".into(),
+                phone: String::new(),
+                emergency_contact: String::new(),
+                check_in: today_wib(),
+            },
+            today_wib(),
+        )
+        .await
+        .unwrap();
+        rooms::create_room(&mut conn, "02", "").await.unwrap()
+    };
+
+    let html = body(get(&app, &cookie, "/?q=NADIA+PUTRI&months=3").await).await;
+    assert!(html.contains("Hasil pencarian"));
+    assert_eq!(html.matches("class=\"cash-month-label\"").count(), 3);
+    assert!(html.contains(&format!("id=\"room-{occupied}\"")));
+    assert!(!html.contains(&format!("id=\"room-{vacant}\"")));
+
+    let html = body(get(&app, &cookie, "/?view=kosong").await).await;
+    assert!(html.contains(&format!("id=\"room-{vacant}\"")));
+    assert!(!html.contains(&format!("id=\"room-{occupied}\"")));
 }
 
 /// A write committed by another connection while GET / waits must not make

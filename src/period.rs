@@ -110,6 +110,10 @@ impl Period {
     pub fn label(&self) -> String {
         format!("{} {}", MONTHS[(self.month - 1) as usize], self.year)
     }
+
+    pub fn short_month(&self) -> &'static str {
+        &MONTHS[(self.month - 1) as usize][..3]
+    }
 }
 
 impl fmt::Display for Period {

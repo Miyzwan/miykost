@@ -16,6 +16,15 @@ pub fn hash_password(p: &str) -> anyhow::Result<String> {
     Ok(hash.to_string())
 }
 
+/// Burn the same Argon2 time as a real check, for usernames that do not
+/// exist, so response time does not reveal which usernames are valid.
+pub fn verify_dummy_password(p: &str) {
+    static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let hash = DUMMY
+        .get_or_init(|| hash_password("dummy password for timing").expect("hash dummy password"));
+    let _ = verify_password(p, hash);
+}
+
 pub fn verify_password(p: &str, hash: &str) -> bool {
     Argon2::default()
         .verify_password(p.as_bytes(), hash)

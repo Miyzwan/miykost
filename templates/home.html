@@ -1,33 +1,226 @@
 {% extends "base.html" %}
 {% block title %}Beranda - MiyKost{% endblock %}
+{% block layout %}dashboard{% endblock %}
 {% block content %}
-<span class="eyebrow">Ringkasan</span>
-<h1>{{ period_label }}</h1>
+<section class="hero" aria-label="Ringkasan bulan ini">
+  <div class="hero-toolbar">
+    <div class="breadcrumb"><strong>MiyKost</strong><span aria-hidden="true">/</span> Beranda</div>
+    <div class="hero-actions">
+      <form class="room-search" action="/rooms#daftar-kamar" role="search">
+        <button aria-label="Cari" title="Cari">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+        </button>
+        <label class="sr-only" for="room-search">Cari kamar atau penghuni</label>
+        <input id="room-search" name="q" value="{{ query }}" type="search" placeholder="Cari kamar atau penghuni">
+      </form>
+      <a class="bell" href="/bills?status=late" aria-label="Lihat tagihan" title="Lihat tagihan">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg>
+      </a>
+      <details class="payment-menu">
+        <summary class="btn">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Catat pembayaran</span>
+        </summary>
+        <div class="payment-options">
+          <strong>Pilih kamar</strong>
+          {% for row in rows %}
+          <a href="/rooms/{{ row.room_id }}/payments/new"><span>{{ row.name }}</span><small>{{ row.payer }}</small></a>
+          {% else %}
+          <a href="/rooms">Tambah kamar</a>
+          {% endfor %}
+        </div>
+      </details>
+    </div>
+  </div>
 
-<section class="card summary" aria-label="Tagihan bulan ini">
-  <span class="label">Diterima bulan ini</span>
-  <span class="big">{{ received }}</span>
-  <span class="of">dari tagihan bulan ini {{ billed }} &middot; {{ progress }}%</span>
-  <div class="progress" role="progressbar" aria-label="Tagihan terbayar" aria-valuenow="{{ progress }}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{ progress }}%"></span></div>
+  <div class="hero-content">
+    <div class="hero-copy">
+      <h1>{{ kost_name }}</h1>
+      <p class="hero-date">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+        {{ period_label }}
+      </p>
+      <div class="hero-receipts">
+        <span>Diterima bulan ini</span>
+        <strong>{{ received }}</strong>
+        <div class="progress" role="progressbar" aria-label="Tagihan terbayar" aria-valuenow="{{ progress }}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{ progress }}%"></span></div>
+        <small>{{ progress }}% tagihan bulan ini lunas · {{ billed }}</small>
+      </div>
+    </div>
+    <img class="hero-building" src="/static/images/kost.webp" width="1200" height="800" alt="" fetchpriority="high">
+    <a class="occupancy" href="/rooms">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4v16M2 9h17a3 3 0 0 1 3 3v8M2 17h20M7 9v8"/></svg>
+      <span>Kamar terisi</span>
+      <div><strong>{{ occupied }}</strong><span> / {{ active }}</span></div>
+    </a>
+  </div>
 </section>
 
-<div class="stats">
-  <div class="stat"><span class="label">Sisa</span><strong>{{ outstanding }}</strong></div>
-  <div class="stat"><span class="label">Pengeluaran</span><strong>{{ expenses }}</strong></div>
-  <div class="stat"><span class="label">Selisih (kas)</span><strong>{{ net }}</strong></div>
+<div class="stats" aria-label="Ringkasan keuangan">
+  <a class="stat stat-due" href="/bills">
+    <span class="stat-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 3 3.5 2L12 3l3.5 2L19 3v18l-3.5-2-3.5 2-3.5-2L5 21ZM9 9h6m-6 4h6"/></svg></span>
+    <span class="stat-copy"><span class="label">Belum lunas</span><strong>{{ outstanding }}</strong></span>
+    <span class="stat-count">{{ count_due }} kamar</span>
+  </a>
+  <a class="stat" href="/expenses">
+    <span class="stat-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg></span>
+    <span class="stat-copy"><span class="label">Pengeluaran</span><strong>{{ expenses }}</strong></span>
+  </a>
+  <a class="stat stat-net" href="/reports">
+    <span class="stat-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v17h18M17 15V5m-5 10V8m-5 7v-3"/></svg></span>
+    <span class="stat-copy"><span class="label">Selisih kas</span><strong>{{ net }}</strong></span>
+  </a>
 </div>
 
-<div class="counts" aria-label="Status kamar">
-  <span class="count is-ok">Lunas <b>{{ count_paid }}</b></span>
-  <span class="count is-warn">Belum <b>{{ count_unpaid }}</b></span>
-  <span class="count is-late">Telat <b>{{ count_late }}</b></span>
+<div class="dashboard-grid">
+  <section class="dashboard-panel cash-panel" id="arus-kas" aria-labelledby="cash-title">
+    <div class="dashboard-heading">
+      <div><h2 id="cash-title">Arus kas</h2><p>Pemasukan dan pengeluaran per bulan</p></div>
+      <details class="chart-selector">
+        <summary>{{ months }} bulan <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <form action="/#arus-kas" aria-label="Periode arus kas">
+          <button name="months" value="3" type="submit">3 bulan</button>
+          <button name="months" value="6" type="submit">6 bulan</button>
+          <button name="months" value="12" type="submit">12 bulan</button>
+        </form>
+      </details>
+    </div>
+    <div class="cash-legend" aria-hidden="true">
+      <span>Rp {{ chart_unit }}</span>
+      <span class="legend-entry"><i class="income-swatch"></i>Pemasukan</span>
+      <span class="legend-entry"><i></i>Kas keluar</span>
+    </div>
+    <div class="cash-chart" style="--months: {{ months }}">
+      <div class="cash-axis" aria-hidden="true">{% for tick in chart_ticks %}<span>{{ tick }}</span>{% endfor %}</div>
+      <div class="cash-data">
+        {% for bar in chart %}
+        <div class="cash-month{% if bar.current %} current{% endif %}">
+          <div class="cash-bars">
+            <button type="button" class="cash-series" aria-pressed="false" aria-label="Pemasukan {{ bar.label }}: {{ bar.income }}" data-period="{{ bar.label }}" data-kind="Pemasukan" data-amount="{{ bar.income }}">
+              <span class="cash-bar cash-income" style="--height: {{ bar.income_height }}%" aria-hidden="true">
+                {% if bar.current && bar.income_height > 0.0 %}<span class="bar-value">{{ bar.income_marker }}</span>{% endif %}
+              </span>
+            </button>
+            <button type="button" class="cash-series" aria-pressed="false" aria-label="Kas keluar {{ bar.label }}: {{ bar.outgoing }}" data-period="{{ bar.label }}" data-kind="Kas keluar" data-amount="{{ bar.outgoing }}">
+              <span class="cash-bar cash-outgoing" style="--height: {{ bar.outgoing_height }}%" aria-hidden="true"></span>
+            </button>
+          </div>
+          <a class="cash-month-label" href="/reports?period={{ bar.period }}" aria-label="Laporan {{ bar.label }}">{{ bar.month }}</a>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="cash-tooltip" aria-hidden="true" hidden><span></span><strong></strong></div>
+      <div class="sr-only cash-announcement" role="status"></div>
+    </div>
+    <script>
+      (function () {
+        var chart = document.querySelector('.cash-chart');
+        var tooltip = chart.querySelector('.cash-tooltip');
+        var announcement = chart.querySelector('.cash-announcement');
+        var selected = null;
+
+        function positionTooltip() {
+          if (!selected) return;
+          var bar = selected.querySelector('.cash-bar').getBoundingClientRect();
+          var plot = chart.getBoundingClientRect();
+          var maxLeft = chart.clientWidth - tooltip.offsetWidth;
+          var left = bar.left + (bar.width - tooltip.offsetWidth) / 2 - plot.left;
+          var top = bar.top - plot.top - tooltip.offsetHeight - 8;
+          tooltip.style.left = Math.max(0, Math.min(left, maxLeft)) + 'px';
+          tooltip.style.top = Math.max(0, top) + 'px';
+        }
+
+        function clearSelection() {
+          if (!selected) return;
+          selected.setAttribute('aria-pressed', 'false');
+          selected = null;
+          tooltip.hidden = true;
+          announcement.textContent = '';
+        }
+
+        chart.addEventListener('click', function (event) {
+          var button = event.target.closest('.cash-series');
+          if (!button) return;
+          var wasSelected = button === selected;
+          clearSelection();
+          if (wasSelected) return;
+          selected = button;
+          button.setAttribute('aria-pressed', 'true');
+          var label = button.dataset.kind + ' · ' + button.dataset.period;
+          tooltip.querySelector('span').textContent = label;
+          tooltip.querySelector('strong').textContent = button.dataset.amount;
+          tooltip.hidden = false;
+          announcement.textContent = label + ', ' + button.dataset.amount;
+          positionTooltip();
+        });
+        chart.addEventListener('keydown', function (event) {
+          if (event.key === 'Escape') clearSelection();
+        });
+        window.addEventListener('resize', positionTooltip);
+      })();
+    </script>
+  </section>
+
+  <section class="dashboard-panel due-panel" id="perlu-ditagih" aria-labelledby="due-title">
+    <div class="dashboard-heading">
+      <h2 id="due-title">Perlu ditagih</h2>
+      <a class="text-link" href="/bills">Lihat tagihan <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a>
+    </div>
+    {% if recent_due.is_empty() %}
+    <p class="due-empty">Belum ada tagihan yang perlu ditagih.</p>
+    {% else %}
+    <ul class="due-list">
+      {% for row in recent_due %}
+      <li><a class="due-row" href="/rooms/{{ row.room_id }}">
+        <span class="due-room">{{ row.name }}</span>
+        <span class="due-person">
+          <strong>{% if row.payer.is_empty() %}{{ row.name }}{% else %}{{ row.payer }}{% endif %}</strong>
+          <small>Jatuh tempo {{ row.due }}</small>
+        </span>
+        <span class="due-amount"><strong>{{ row.outstanding_text }}</strong><span class="badge {{ row.badge_class }}">{{ row.badge }}</span></span>
+      </a></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+
+  <section class="dashboard-panel vacancy" aria-labelledby="vacancy-title">
+    <div>
+      <h2 id="vacancy-title"><strong>{{ vacant }}</strong> kamar kosong</h2>
+      {% if vacant == 0 %}
+        <p>{% if active == 0 %}Belum ada kamar aktif{% else %}Semua kamar aktif terisi{% endif %}</p>
+      {% else %}
+        <p>{{ vacant_names }}{% if other_vacancies > 0 %} dan {{ other_vacancies }} lainnya{% else %} siap dihuni{% endif %}</p>
+      {% endif %}
+      <a class="text-link" href="{% if vacant == 0 %}/rooms{% else %}/rooms?view=kosong#daftar-kamar{% endif %}">Lihat kamar <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></a>
+    </div>
+    <img src="/static/images/keys.webp" width="380" height="380" alt="">
+  </section>
 </div>
 
-{% for row in rows %}{% include "_room_row.html" %}{% endfor %}
-{% if rows.is_empty() %}
-<div class="card empty">
-  <p>Belum ada kamar.</p>
-  <a class="btn" href="/rooms">Tambah kamar</a>
-</div>
+{% if show_rooms %}
+<section class="dashboard-rooms" id="daftar-kamar" aria-labelledby="room-list-title">
+  <div class="dashboard-heading">
+    <h2 id="room-list-title">{{ list_title }}</h2>
+    <a class="text-link" href="/rooms">Semua kamar</a>
+  </div>
+  {% if visible_rooms.is_empty() %}
+  <div class="card empty">
+    {% if rows.is_empty() %}
+    <p>Belum ada kamar.</p>
+    <a class="btn" href="/rooms">Tambah kamar</a>
+    {% else %}
+    <p>Tidak ada kamar yang cocok.</p>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="dashboard-room-grid">
+    {% for room_row in visible_rooms %}
+      {% let row = room_row %}
+      {% include "_room_row.html" %}
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
 {% endif %}
 {% endblock %}

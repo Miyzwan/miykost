@@ -1,8 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Catat pembayaran - MiyKost{% endblock %}
 {% block content %}
-<h1>Catat pembayaran</h1>
-<p class="muted">{{ room_name }} &middot; Saldo kamar: {{ balance }}</p>
+<header class="workspace-hero workspace-hero-billing compact-hero">
+  <div class="workspace-intro">
+    <a class="text-link" href="/bills"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Daftar tagihan</a>
+    <h1>Catat pembayaran</h1>
+    <p>{{ room_name }} · Saldo kamar {{ balance }}</p>
+  </div>
+  <img src="/static/images/billing-receipt.webp" width="660" height="440" alt="">
+</header>
 {% if let Some(msg) = error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
 <form method="post" action="/rooms/{{ room_id }}/payments/new" class="card stack"
       onsubmit="this.querySelector('button[type=submit]').disabled = true">

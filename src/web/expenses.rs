@@ -23,6 +23,12 @@ struct ExpenseLine {
     note: String,
 }
 
+struct CategoryLine {
+    name: String,
+    amount: String,
+    percent: u8,
+}
+
 #[derive(Template)]
 #[template(path = "expenses.html")]
 struct ExpensesTemplate {
@@ -31,6 +37,7 @@ struct ExpensesTemplate {
     next: String,
     total: String,
     rows: Vec<ExpenseLine>,
+    spending: Vec<CategoryLine>,
 }
 
 pub async fn list(
@@ -41,11 +48,20 @@ pub async fn list(
     let mut conn = state.pool.acquire().await?;
     let list = expenses::list_month(&mut conn, period).await?;
     let total: Rupiah = list.iter().map(|e| e.amount).sum();
+    let spending = expenses::totals_by_category(&list)
+        .into_iter()
+        .map(|(name, amount)| CategoryLine {
+            name,
+            amount: format_rupiah(amount),
+            percent: (i128::from(amount) * 100 / i128::from(total)) as u8,
+        })
+        .collect();
     let page = ExpensesTemplate {
         label: period.label(),
         prev: prev_period(period).to_string(),
         next: period.next().to_string(),
         total: format_rupiah(total),
+        spending,
         rows: list
             .into_iter()
             .map(|e| ExpenseLine {

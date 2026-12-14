@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Tagihan - MiyKost{% endblock %}
+{% block layout %}workspace{% endblock %}
+{% block content %}
+<header class="workspace-title billing-title">
+  <div class="workspace-intro">
+    <div class="breadcrumb"><strong>MiyKost</strong><span aria-hidden="true">/</span> Tagihan</div>
+    <h1>Tagihan</h1>
+    <p>Pantau jatuh tempo, ingatkan penghuni, dan catat pembayaran kamar.</p>
+  </div>
+</header>
+
+<div class="billing-workspace">
+  <aside class="billing-overview" aria-labelledby="billing-overview-title">
+    <div class="billing-overview-head">
+      <img src="/static/images/billing-receipt.webp" width="660" height="440" alt="">
+      <div>
+        <h2 id="billing-overview-title">Total belum lunas</h2>
+        <strong>{{ outstanding }}</strong>
+      </div>
+    </div>
+    <dl class="billing-overview-lines">
+      <div><dt><span class="billing-dot dot-late"></span>Telat <small>{{ overdue_count }} tagihan</small></dt><dd>{{ overdue_amount }}</dd></div>
+      <div><dt><span class="billing-dot dot-open"></span>Belum terlambat</dt><dd>{{ approaching_count }} tagihan</dd></div>
+      <div><dt><span class="billing-dot dot-paid"></span>Lunas</dt><dd>{{ paid_count }} tagihan</dd></div>
+    </dl>
+  </aside>
+<section class="sheet billing-sheet" aria-labelledby="bill-list-title">
+  <div class="workspace-heading">
+    <div><h2 id="bill-list-title">Daftar tagihan</h2><p>{{ rows.len() }} tagihan ditampilkan</p></div>
+  </div>
+  <form class="list-filters" method="get" action="/bills" aria-label="Filter tagihan">
+    <label>Cari kamar atau penanggung jawab<input name="q" value="{{ search }}" type="search" placeholder="Contoh: Kamar 07 atau Sari"></label>
+    <label><span id="bill-period-label">Periode</span>
+      <select name="period" aria-labelledby="bill-period-label">
+        <option value="">Semua periode</option>
+        {% for option in periods %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label><span id="bill-status-label">Status</span>
+      <select name="status" aria-labelledby="bill-status-label">
+        <option value="open"{% if status == "open" %} selected{% endif %}>Perlu ditagih</option>
+        <option value="late"{% if status == "late" %} selected{% endif %}>Telat</option>
+        <option value="partial"{% if status == "partial" %} selected{% endif %}>Dibayar sebagian</option>
+        <option value="paid"{% if status == "paid" %} selected{% endif %}>Lunas</option>
+        <option value="all"{% if status == "all" %} selected{% endif %}>Semua status</option>
+      </select>
+    </label>
+    <button type="submit">Terapkan</button>
+  </form>
+  {% if !configured %}
+  <div class="workspace-empty"><strong>Bulan mulai belum dipilih</strong><p>Pilih bulan mulai agar tagihan sewa bisa dibuat otomatis.</p><a class="text-link" href="/setup">Mulai pencatatan</a></div>
+  {% endif %}
+  {% if rows.is_empty() %}
+    {% if configured %}<div class="workspace-empty"><strong>Tidak ada tagihan untuk filter ini</strong><p>Coba pilih periode atau status lain.</p><a class="text-link" href="/bills">Atur ulang filter</a></div>{% endif %}
+  {% else %}
+  <div class="billing-labels" aria-hidden="true"><span>Kamar</span><span>Periode · jatuh tempo</span><span>Tagihan · terbayar</span><span>Sisa</span><span>Tindakan</span></div>
+  <ul class="billing-list">
+    {% for row in rows %}
+    <li class="billing-row">
+      <div class="billing-person"><span class="workspace-tile" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M5 21V4l13-2v19M3 21h18m-7-9h.01"/></svg></span>
+        <div><a href="/rooms/{{ row.room_id }}#tagihan-{{ row.id }}"><strong>{{ row.room }}</strong></a><small>{% if row.payer.is_empty() %}Penanggung jawab belum tersedia{% else %}{{ row.payer }}{% endif %}</small></div>
+      </div>
+      <div class="billing-period"><strong>{{ row.period }}</strong><small>Jatuh tempo {{ row.due }}</small></div>
+      <div class="billing-money"><strong>{{ row.amount }}</strong><small>Terbayar {{ row.paid }}</small></div>
+      <div class="billing-due"><strong>{{ row.remaining }}</strong><span class="badge {{ row.class }}">{{ row.badge }}</span></div>
+      <div class="billing-actions">
+        {% if row.open %}<a class="btn btn-sm" href="/rooms/{{ row.room_id }}/payments/new">Bayar kamar</a>{% endif %}
+        {% if let Some(link) = row.reminder %}<a class="btn secondary btn-sm" href="{{ link }}" target="_blank" rel="noopener">Ingatkan WA</a>{% endif %}
+        {% if !row.open %}<a class="text-link" href="/rooms/{{ row.room_id }}#tagihan-{{ row.id }}">Detail</a>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+</div>
+{% endblock %}

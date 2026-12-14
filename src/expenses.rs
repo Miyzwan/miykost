@@ -25,6 +25,19 @@ pub struct Category {
     pub active: bool,
 }
 
+pub fn totals_by_category(expenses: &[Expense]) -> Vec<(String, Rupiah)> {
+    let mut totals = std::collections::BTreeMap::new();
+    for expense in expenses {
+        *totals.entry(expense.category.as_str()).or_insert(0) += expense.amount;
+    }
+    let mut totals: Vec<_> = totals
+        .into_iter()
+        .map(|(name, amount)| (name.to_string(), amount))
+        .collect();
+    totals.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    totals
+}
+
 macro_rules! expense_select {
     ($tail:literal) => {
         concat!(

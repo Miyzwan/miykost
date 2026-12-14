@@ -8,11 +8,11 @@ use crate::{billing, reports, rooms, settings, wa};
 use askama::Template;
 use axum::{
     Form,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::HeaderMap,
     response::{IntoResponse, Redirect, Response},
 };
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use serde::Deserialize;
 use sqlx::SqliteConnection;
 
@@ -26,6 +26,11 @@ pub struct RoomRow {
     badge: &'static str,
     badge_class: &'static str,
     wa_link: Option<String>,
+    due: String,
+    due_date: Option<NaiveDate>,
+    active: bool,
+    occupied: bool,
+    occupant_names: Vec<String>,
     /// 0 late, 1 unpaid/partial, 2 paid, 3 vacant.
     group: u8,
     /// Inline message after a failed "Lunas" action.
@@ -40,19 +45,51 @@ struct RoomRowTemplate {
 
 #[derive(Template)]
 #[template(path = "home.html")]
-struct HomeTemplate {
+struct HomeTemplate<'a> {
+    kost_name: String,
     period_label: String,
     billed: String,
     received: String,
     outstanding: String,
     expenses: String,
     net: String,
-    count_paid: usize,
-    count_unpaid: usize,
-    count_late: usize,
+    count_due: usize,
+    show_rooms: bool,
+    occupied: usize,
+    active: usize,
+    vacant: usize,
+    other_vacancies: usize,
+    vacant_names: String,
     /// Share of this month's billed amount already paid, 0-100.
     progress: u8,
-    rows: Vec<RoomRow>,
+    rows: &'a [RoomRow],
+    recent_due: Vec<&'a RoomRow>,
+    visible_rooms: Vec<&'a RoomRow>,
+    list_title: &'static str,
+    query: String,
+    months: usize,
+    chart_unit: &'static str,
+    chart_ticks: Vec<String>,
+    chart: Vec<CashBar>,
+}
+
+struct CashBar {
+    period: String,
+    month: &'static str,
+    label: String,
+    income: String,
+    outgoing: String,
+    income_height: f64,
+    outgoing_height: f64,
+    income_marker: String,
+    current: bool,
+}
+
+#[derive(Deserialize)]
+pub struct HomeQuery {
+    q: Option<String>,
+    view: Option<String>,
+    months: Option<String>,
 }
 
 async fn build_row(
@@ -78,10 +115,9 @@ async fn build_row(
     let late = unpaid
         .iter()
         .any(|b| ledger::status(b.amount, b.paid, b.due_date, today).late);
-    let payer = rooms::payer(conn, room.id, today).await?;
-    let occupied = !rooms::current_occupants(conn, room.id, today)
-        .await?
-        .is_empty();
+    let occupants = rooms::current_occupants(conn, room.id, today).await?;
+    let payer = occupants.iter().find(|tenant| tenant.is_payer);
+    let occupied = !occupants.is_empty();
 
     let (badge, badge_class, group) = if late {
         ("TELAT", "badge-telat", 0)
@@ -100,7 +136,7 @@ async fn build_row(
         ("Kosong", "badge-kosong", 3)
     };
 
-    let wa_link = match (&payer, unpaid.first()) {
+    let wa_link = match (payer, unpaid.first()) {
         (Some(p), Some(oldest)) if outstanding > 0 => {
             let text = wa::render_template(
                 &settings.wa_template,
@@ -115,46 +151,64 @@ async fn build_row(
         _ => None,
     };
 
+    let due_date = unpaid.first().map(|bill| bill.due_date);
     Ok(RoomRow {
         room_id: room.id,
         name: room.name.clone(),
-        payer: payer.map(|p| p.name).unwrap_or_default(),
+        payer: payer.map(|p| p.name.clone()).unwrap_or_default(),
         amount,
         outstanding,
         outstanding_text: format_rupiah(outstanding),
         badge,
         badge_class,
         wa_link,
+        due: due_date.map_or_else(String::new, |date| {
+            let month = Period::of(date).short_month();
+            if date.year() == today.year() {
+                format!("{} {month}", date.day())
+            } else {
+                format!("{} {month} {}", date.day(), date.year())
+            }
+        }),
+        due_date,
+        active: room.active,
+        occupied,
+        occupant_names: occupants.into_iter().map(|tenant| tenant.name).collect(),
         group,
         error: None,
     })
 }
 
-pub async fn home(State(state): State<AppState>) -> AppResult<Response> {
+pub async fn home(
+    State(state): State<AppState>,
+    Query(params): Query<HomeQuery>,
+) -> AppResult<Response> {
     let today = today_wib();
     let this = Period::of(today);
+    if params.view.as_deref() == Some("tagihan") {
+        return Ok(Redirect::to("/bills").into_response());
+    }
     let mut conn = state.pool.acquire().await?;
     let s = settings::load(&mut conn).await?;
     if s.start_period.is_none() {
         return Ok(Redirect::to("/setup").into_response());
     }
     drop(conn);
-    match state.pool.begin_with("BEGIN IMMEDIATE").await {
-        Ok(mut tx) => {
-            billing::ensure_bills(&mut tx, today).await?;
-            tx.commit().await?;
-        }
-        // Someone else is writing (possibly the scheduler doing this same
-        // work): show the page now, bills are generated on the next visit.
-        Err(e) if is_busy(&e) => tracing::warn!("skipping bill generation, database busy: {e}"),
-        Err(e) => return Err(e.into()),
-    }
+    refresh_bills(&state, today).await?;
 
     let mut conn = state.pool.acquire().await?;
     let month_bills = ledger::bills_for_period(&mut conn, this).await?;
     let billed: Rupiah = month_bills.iter().map(|b| b.amount).sum();
-    let received: Rupiah = month_bills.iter().map(|b| b.paid).sum();
-    let report = reports::month_report(&mut conn, this).await?;
+    let billed_paid: Rupiah = month_bills.iter().map(|b| b.paid).sum();
+    let months = match params.months.as_deref() {
+        Some("3") => 3,
+        Some("12") => 12,
+        _ => 6,
+    };
+    let first = (1..months).fold(this, |period, _| period.prev());
+    let cash = reports::cash_flow(&mut conn, first, this).await?;
+    let (_, current_cash) = cash.last().expect("cash flow includes the current month");
+    let (chart_unit, chart_ticks, chart) = cash_chart(&cash, this);
 
     let mut rows = Vec::new();
     for room in rooms::list_rooms(&mut conn).await? {
@@ -164,26 +218,145 @@ pub async fn home(State(state): State<AppState>) -> AppResult<Response> {
         }
     }
     let total_outstanding: Rupiah = rows.iter().map(|r| r.outstanding).sum();
-    let count_late = rows.iter().filter(|r| r.group == 0).count();
-    let count_unpaid = rows.iter().filter(|r| r.group == 1).count();
-    let count_paid = rows.iter().filter(|r| r.group == 2).count();
+    let count_due = rows.iter().filter(|r| r.outstanding > 0).count();
+    let active = rows.iter().filter(|r| r.active).count();
+    let vacant: Vec<_> = rows.iter().filter(|r| r.active && !r.occupied).collect();
+    let vacant_count = vacant.len();
+    let vacant_names = vacant
+        .iter()
+        .take(2)
+        .map(|row| row.name.as_str())
+        .collect::<Vec<_>>()
+        .join(" dan ");
     // Stable sort keeps natural room order within each group.
     rows.sort_by_key(|r| r.group);
+    let mut recent_due: Vec<_> = rows.iter().filter(|r| r.outstanding > 0).collect();
+    recent_due.sort_by_key(|row| (row.group, row.due_date));
+    recent_due.truncate(3);
+    let query = params.q.unwrap_or_default().trim().to_string();
+    let needle = query.to_lowercase();
+    let view = params.view.as_deref();
+    let show_rooms = !needle.is_empty() || view == Some("kosong");
+    let list_title = match view {
+        _ if !needle.is_empty() => "Hasil pencarian",
+        Some("kosong") => "Kamar kosong",
+        _ => "Status kamar",
+    };
+    let visible_rooms = rows
+        .iter()
+        .filter(|row| {
+            (needle.is_empty()
+                || row.name.to_lowercase().contains(&needle)
+                || row
+                    .occupant_names
+                    .iter()
+                    .any(|name| name.to_lowercase().contains(&needle)))
+                && match view {
+                    Some("kosong") => row.active && !row.occupied,
+                    _ => true,
+                }
+        })
+        .collect();
 
     Ok(render(&HomeTemplate {
+        kost_name: s.kost_name,
         period_label: this.label(),
-        billed: format_rupiah(billed),
-        received: format_rupiah(received),
-        outstanding: format_rupiah(total_outstanding),
-        expenses: format_rupiah(report.expense_total),
-        net: format_rupiah(report.net),
-        count_paid,
-        count_unpaid,
-        count_late,
-        progress: progress_pct(received, billed),
-        rows,
+        billed: display_rupiah(billed),
+        received: display_rupiah(current_cash.income),
+        outstanding: display_rupiah(total_outstanding),
+        expenses: display_rupiah(current_cash.expenses),
+        net: display_rupiah(current_cash.income - current_cash.refunds - current_cash.expenses),
+        count_due,
+        show_rooms,
+        occupied: active - vacant_count,
+        active,
+        vacant: vacant_count,
+        other_vacancies: vacant_count.saturating_sub(2),
+        vacant_names,
+        progress: progress_pct(billed_paid, billed),
+        rows: &rows,
+        recent_due,
+        visible_rooms,
+        list_title,
+        query,
+        months,
+        chart_unit,
+        chart_ticks,
+        chart,
     })?
     .into_response())
+}
+
+pub(super) async fn refresh_bills(state: &AppState, today: NaiveDate) -> AppResult<()> {
+    match state.pool.begin_with("BEGIN IMMEDIATE").await {
+        Ok(mut tx) => {
+            billing::ensure_bills(&mut tx, today).await?;
+            tx.commit().await?;
+        }
+        // Another writer can finish bill generation while the page remains readable.
+        Err(e) if is_busy(&e) => tracing::warn!("skipping bill generation, database busy: {e}"),
+        Err(e) => return Err(e.into()),
+    }
+    Ok(())
+}
+
+fn display_rupiah(amount: Rupiah) -> String {
+    format_rupiah(amount).replacen("Rp", "Rp ", 1)
+}
+
+fn chart_number(value: f64) -> String {
+    format!("{value:.2}")
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .replace('.', ",")
+}
+
+fn cash_chart(
+    cash: &[(Period, reports::CashTotals)],
+    current: Period,
+) -> (&'static str, Vec<String>, Vec<CashBar>) {
+    let peak = cash
+        .iter()
+        .map(|(_, totals)| totals.income.max(totals.expenses + totals.refunds))
+        .max()
+        .unwrap_or(0);
+    let (unit, divisor) = if peak == 0 || peak >= 1_000_000 {
+        ("juta", 1_000_000.0)
+    } else if peak >= 1_000 {
+        ("ribu", 1_000.0)
+    } else {
+        ("", 1.0)
+    };
+    let target_step = (peak as f64 / divisor / 4.0).max(0.25);
+    let magnitude = 10_f64.powf(target_step.log10().floor());
+    let step = [1.0, 2.0, 2.5, 3.0, 5.0, 10.0]
+        .into_iter()
+        .map(|n| n * magnitude)
+        .find(|n| *n >= target_step)
+        .unwrap_or(10.0 * magnitude);
+    let ticks = (0..=4)
+        .rev()
+        .map(|tick| chart_number(f64::from(tick) * step))
+        .collect();
+    let scale = 100.0 / (4.0 * step * divisor);
+    let chart = cash
+        .iter()
+        .map(|(period, totals)| {
+            let outgoing = totals.expenses + totals.refunds;
+            CashBar {
+                period: period.to_string(),
+                month: period.short_month(),
+                label: period.label(),
+                income: display_rupiah(totals.income),
+                outgoing: display_rupiah(outgoing),
+                income_height: totals.income as f64 * scale,
+                outgoing_height: outgoing as f64 * scale,
+                income_marker: chart_number(totals.income as f64 / divisor),
+                current: *period == current,
+            }
+        })
+        .collect();
+    (unit, ticks, chart)
 }
 
 fn progress_pct(paid: Rupiah, billed: Rupiah) -> u8 {
@@ -246,8 +419,13 @@ async fn do_pay_all(
     };
     rooms::get_room(&mut tx, room_id).await?;
     ledger::pay_all(&mut tx, room_id, today, method).await?;
-    let res = row_response(&mut tx, room_id, htmx, None).await?;
+    let mut res = row_response(&mut tx, room_id, htmx, None).await?;
     tx.commit().await?;
+    if htmx {
+        // The payment changes both this row and the dashboard totals.
+        res.headers_mut()
+            .insert("hx-refresh", axum::http::HeaderValue::from_static("true"));
+    }
     Ok(res)
 }
 

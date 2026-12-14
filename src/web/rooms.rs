@@ -9,7 +9,7 @@ use crate::settings;
 use askama::Template;
 use axum::{
     Form,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Redirect, Response},
 };
@@ -62,6 +62,8 @@ struct RoomListRow {
     payer: String,
     balance: String,
     active: bool,
+    state: &'static str,
+    badge: &'static str,
 }
 
 #[derive(Template)]
@@ -71,6 +73,17 @@ struct RoomsTemplate {
     error: Option<String>,
     name: String,
     note: String,
+    query: String,
+    view: &'static str,
+    occupied: usize,
+    vacant: usize,
+    inactive: usize,
+}
+
+#[derive(Deserialize, Default)]
+pub struct RoomFilters {
+    q: Option<String>,
+    view: Option<String>,
 }
 
 async fn rooms_page(
@@ -78,11 +91,39 @@ async fn rooms_page(
     error: Option<String>,
     name: String,
     note: String,
+    filters: RoomFilters,
 ) -> AppResult<RoomsTemplate> {
     let today = today_wib();
+    let query = filters.q.unwrap_or_default().trim().to_string();
+    let needle = query.to_lowercase();
+    let view = match filters.view.as_deref() {
+        Some("terisi") => "terisi",
+        Some("kosong") => "kosong",
+        Some("nonaktif") => "nonaktif",
+        _ => "",
+    };
     let mut rows = Vec::new();
+    let (mut occupied, mut vacant, mut inactive) = (0, 0, 0);
     for room in rooms::list_rooms(conn).await? {
         let occ = rooms::current_occupants(conn, room.id, today).await?;
+        let (key, state, badge) = if !room.active {
+            inactive += 1;
+            ("nonaktif", "Nonaktif", "badge-plain")
+        } else if occ.is_empty() {
+            vacant += 1;
+            ("kosong", "Kosong", "badge-kosong")
+        } else {
+            occupied += 1;
+            ("terisi", "Terisi", "badge-lunas")
+        };
+        if (!view.is_empty() && view != key)
+            || (!room.name.to_lowercase().contains(&needle)
+                && !occ
+                    .iter()
+                    .any(|tenant| tenant.name.to_lowercase().contains(&needle)))
+        {
+            continue;
+        }
         rows.push(RoomListRow {
             id: room.id,
             name: room.name,
@@ -94,6 +135,8 @@ async fn rooms_page(
                 .unwrap_or_default(),
             balance: format_rupiah(ledger::balance(conn, room.id).await?),
             active: room.active,
+            state,
+            badge,
         });
     }
     Ok(RoomsTemplate {
@@ -101,12 +144,20 @@ async fn rooms_page(
         error,
         name,
         note,
+        query,
+        view,
+        occupied,
+        vacant,
+        inactive,
     })
 }
 
-pub async fn list(State(state): State<AppState>) -> AppResult<Response> {
+pub async fn list(
+    State(state): State<AppState>,
+    Query(filters): Query<RoomFilters>,
+) -> AppResult<Response> {
     let mut conn = state.pool.acquire().await?;
-    let page = rooms_page(&mut conn, None, String::new(), String::new()).await?;
+    let page = rooms_page(&mut conn, None, String::new(), String::new(), filters).await?;
     Ok(render(&page)?.into_response())
 }
 
@@ -134,7 +185,14 @@ pub async fn create(
         Err(e) => {
             let msg = bad_request(e)?;
             let mut conn = state.pool.acquire().await?;
-            let page = rooms_page(&mut conn, Some(msg), form.name, form.note).await?;
+            let page = rooms_page(
+                &mut conn,
+                Some(msg),
+                form.name,
+                form.note,
+                RoomFilters::default(),
+            )
+            .await?;
             Ok((StatusCode::BAD_REQUEST, render(&page)?).into_response())
         }
     }

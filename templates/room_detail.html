@@ -1,8 +1,15 @@
 {% extends "base.html" %}
 {% block title %}{{ room.name }} - MiyKost{% endblock %}
+{% block layout %}room-detail{% endblock %}
 {% block content %}
-<p><a class="back" href="/rooms"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg> Semua kamar</a></p>
-<h1>{{ room.name }}{% if !room.active %} <span class="badge badge-plain">nonaktif</span>{% endif %}</h1>
+<header class="workspace-hero workspace-hero-rooms compact-hero">
+  <div class="workspace-intro">
+    <a class="text-link" href="/rooms"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Semua kamar</a>
+    <h1>{{ room.name }}</h1>
+    {% if !room.active %}<span class="badge badge-plain">Nonaktif</span>{% else %}<p>{{ occupants.len() }} dari 3 tempat terisi</p>{% endif %}
+  </div>
+  <img src="/static/images/room-interior.webp" width="660" height="440" alt="">
+</header>
 {% if let Some(msg) = error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
 <div class="card">
   <div class="money-pair">
@@ -11,7 +18,7 @@
       <span class="balance{% if has_outstanding %} danger-text{% endif %}">{{ outstanding }}</span>
     </div>
     <div>
-      <span class="muted">Saldo</span>
+      <span class="muted">Saldo uang muka</span>
       <span class="balance">{{ balance }}</span>
     </div>
   </div>
@@ -70,7 +77,7 @@
 <div class="section-head"><h2>Tagihan</h2><a href="/rooms/{{ room.id }}/bills/new">+ Tambah tagihan</a></div>
 <div class="card">
   {% for b in bills %}
-  <div class="list-row">
+  <div class="list-row" id="tagihan-{{ b.id }}">
     <div>
       <strong>{{ b.period }}</strong> <span class="num">{{ b.amount }}</span>
       <div class="muted">Dibayar {{ b.paid }} &middot; batas {{ b.due }}</div>
