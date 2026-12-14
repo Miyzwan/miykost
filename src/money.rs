@@ -32,7 +32,11 @@ pub fn parse_rupiah(s: &str) -> Result<Rupiah, String> {
         let groups: Vec<&str> = t.split('.').collect();
         let ok = groups.iter().enumerate().all(|(i, g)| {
             g.bytes().all(|b| b.is_ascii_digit())
-                && if i == 0 { (1..=3).contains(&g.len()) } else { g.len() == 3 }
+                && if i == 0 {
+                    (1..=3).contains(&g.len())
+                } else {
+                    g.len() == 3
+                }
         });
         if !ok {
             return Err(INVALID.into());
