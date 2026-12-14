@@ -4,7 +4,9 @@
 <h1>Catat pembayaran</h1>
 <p class="muted">{{ room_name }} &middot; Saldo kamar: {{ balance }}</p>
 {% if let Some(msg) = error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
-<form method="post" action="/rooms/{{ room_id }}/payments/new" class="stack">
+<form method="post" action="/rooms/{{ room_id }}/payments/new" class="stack"
+      onsubmit="this.querySelector('button[type=submit]').disabled = true">
+  <input type="hidden" name="client_token" value="{{ client_token }}">
   <label>Jumlah
     <input type="text" name="amount" value="{{ amount }}" inputmode="numeric" required>
   </label>

@@ -36,7 +36,7 @@ async fn bill(conn: &mut SqliteConnection, room: i64, period: &str, amount: Rupi
 }
 
 async fn pay(conn: &mut SqliteConnection, room: i64, amount: Rupiah) -> i64 {
-    ledger::record_payment(conn, room, d(2026, 12, 1), amount, Method::Cash, "")
+    ledger::record_payment(conn, room, d(2026, 12, 1), amount, Method::Cash, "", None)
         .await
         .unwrap()
 }
@@ -58,12 +58,13 @@ async fn assert_invariants(conn: &mut SqliteConnection) {
         .await
         .unwrap();
     for room in room_ids {
-        let pay: i64 =
-            sqlx::query_scalar("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE room_id = ?1")
-                .bind(room)
-                .fetch_one(&mut *conn)
-                .await
-                .unwrap();
+        let pay: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(amount), 0) FROM payments WHERE room_id = ?1 AND voided = 0",
+        )
+        .bind(room)
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
         let alloc: i64 = sqlx::query_scalar(
             "SELECT COALESCE(SUM(a.amount), 0) FROM allocations a
              JOIN bills b ON b.id = a.bill_id WHERE b.room_id = ?1",
@@ -341,9 +342,10 @@ async fn create_bill_idempotent() {
 async fn zero_payment_rejected() {
     let (mut conn, _pool, room) = setup().await;
     for amt in [0, -5] {
-        let err = ledger::record_payment(&mut conn, room, d(2026, 12, 1), amt, Method::Cash, "")
-            .await
-            .unwrap_err();
+        let err =
+            ledger::record_payment(&mut conn, room, d(2026, 12, 1), amt, Method::Cash, "", None)
+                .await
+                .unwrap_err();
         assert!(matches!(err, AppError::BadRequest(m) if m == "Jumlah harus lebih dari 0"));
     }
     assert!(
@@ -392,12 +394,21 @@ async fn listings() {
         100000,
         Method::Transfer,
         "a",
+        None,
     )
     .await
     .unwrap();
-    ledger::record_payment(&mut conn, room, d(2026, 12, 7), 200000, Method::Cash, "b")
-        .await
-        .unwrap();
+    ledger::record_payment(
+        &mut conn,
+        room,
+        d(2026, 12, 7),
+        200000,
+        Method::Cash,
+        "b",
+        None,
+    )
+    .await
+    .unwrap();
     let pays = ledger::room_payments(&mut conn, room).await.unwrap();
     assert_eq!(pays.len(), 2);
     assert_eq!(pays[0].note, "b");
@@ -438,4 +449,159 @@ fn paid_through_months() {
         ledger::paid_through(9_000_000, p("2026-11"), 750000),
         Some(p("2027-11"))
     );
+}
+
+// ------------------------------------------------------------ void payment
+
+#[tokio::test]
+async fn void_payment_unpays_bill() {
+    let (mut conn, _pool, room) = setup().await;
+    bill(&mut conn, room, "2026-12", 750000).await;
+    let pid = pay(&mut conn, room, 750000).await;
+    ledger::void_payment(&mut conn, pid).await.unwrap();
+
+    assert_eq!(find(&mut conn, room, "2026-12").await.paid, 0);
+    assert_eq!(ledger::balance(&mut conn, room).await.unwrap(), 0);
+    assert_eq!(ledger::outstanding(&mut conn, room).await.unwrap(), 750000);
+    let pays = ledger::room_payments(&mut conn, room).await.unwrap();
+    assert_eq!(pays.len(), 1, "voided payments stay listed");
+    assert!(pays[0].voided);
+    assert_invariants(&mut conn).await;
+
+    // Voiding again is a no-op; unknown id is NotFound.
+    ledger::void_payment(&mut conn, pid).await.unwrap();
+    assert_eq!(ledger::balance(&mut conn, room).await.unwrap(), 0);
+    assert!(matches!(
+        ledger::void_payment(&mut conn, 9999).await,
+        Err(AppError::NotFound)
+    ));
+    assert_invariants(&mut conn).await;
+}
+
+#[tokio::test]
+async fn void_payment_trims_newest_bill_first() {
+    let (mut conn, _pool, room) = setup().await;
+    bill(&mut conn, room, "2026-11", 750000).await;
+    bill(&mut conn, room, "2026-12", 750000).await;
+    let first = pay(&mut conn, room, 1000000).await; // Nov 750k, Dec 250k
+    pay(&mut conn, room, 500000).await; // Dec 750k
+    ledger::void_payment(&mut conn, first).await.unwrap();
+    // The 1.000.000 deficit is taken from December (newest) first.
+    assert_eq!(find(&mut conn, room, "2026-12").await.paid, 0);
+    assert_eq!(find(&mut conn, room, "2026-11").await.paid, 500000);
+    assert_eq!(ledger::balance(&mut conn, room).await.unwrap(), 0);
+    assert_invariants(&mut conn).await;
+}
+
+#[tokio::test]
+async fn void_prepayment_trims_later_bill() {
+    let (mut conn, _pool, room) = setup().await;
+    bill(&mut conn, room, "2026-11", 750000).await;
+    pay(&mut conn, room, 750000).await; // pays November
+    let prepay = pay(&mut conn, room, 750000).await; // saldo
+    bill(&mut conn, room, "2026-12", 750000).await; // paid from saldo
+    assert_eq!(find(&mut conn, room, "2026-12").await.paid, 750000);
+
+    ledger::void_payment(&mut conn, prepay).await.unwrap();
+    assert_eq!(find(&mut conn, room, "2026-12").await.paid, 0);
+    assert_eq!(find(&mut conn, room, "2026-11").await.paid, 750000);
+    assert_eq!(ledger::balance(&mut conn, room).await.unwrap(), 0);
+    assert_invariants(&mut conn).await;
+}
+
+#[tokio::test]
+async fn void_payment_covered_by_saldo_keeps_bills() {
+    let (mut conn, _pool, room) = setup().await;
+    bill(&mut conn, room, "2026-12", 750000).await;
+    pay(&mut conn, room, 1000000).await; // saldo 250k
+    let extra = pay(&mut conn, room, 200000).await; // saldo 450k
+    ledger::void_payment(&mut conn, extra).await.unwrap();
+    assert_eq!(find(&mut conn, room, "2026-12").await.paid, 750000);
+    assert_eq!(ledger::balance(&mut conn, room).await.unwrap(), 250000);
+    assert_invariants(&mut conn).await;
+}
+
+#[tokio::test]
+async fn payment_client_token_is_unique() {
+    let (mut conn, _pool, room) = setup().await;
+    let id = ledger::record_payment(
+        &mut conn,
+        room,
+        d(2026, 12, 1),
+        100000,
+        Method::Cash,
+        "",
+        Some("tok1"),
+    )
+    .await
+    .unwrap();
+    let found = ledger::payment_by_token(&mut conn, "tok1").await.unwrap();
+    assert_eq!(found.map(|p| p.id), Some(id));
+    assert!(
+        ledger::payment_by_token(&mut conn, "other")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        ledger::record_payment(
+            &mut conn,
+            room,
+            d(2026, 12, 1),
+            100000,
+            Method::Cash,
+            "",
+            Some("tok1"),
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(
+        ledger::room_payments(&mut conn, room).await.unwrap().len(),
+        1
+    );
+}
+
+// ------------------------------------------------------- write-off / restore
+
+#[tokio::test]
+async fn write_off_sets_amount_to_paid() {
+    let (mut conn, _pool, room) = setup().await;
+    bill(&mut conn, room, "2026-11", 750000).await;
+    bill(&mut conn, room, "2026-12", 750000).await;
+    pay(&mut conn, room, 1000000).await; // Nov paid, Dec 250k
+    ledger::write_off(&mut conn, room).await.unwrap();
+    assert_eq!(ledger::outstanding(&mut conn, room).await.unwrap(), 0);
+    let dec = find(&mut conn, room, "2026-12").await;
+    assert_eq!((dec.amount, dec.paid), (250000, 250000));
+    let nov = find(&mut conn, room, "2026-11").await;
+    assert_eq!((nov.amount, nov.paid), (750000, 750000));
+    assert_eq!(ledger::balance(&mut conn, room).await.unwrap(), 0);
+    assert_invariants(&mut conn).await;
+}
+
+#[tokio::test]
+async fn restore_bill_unvoids_with_new_amount() {
+    let (mut conn, _pool, room) = setup().await;
+    let id = bill(&mut conn, room, "2026-12", 750000).await;
+    pay(&mut conn, room, 300000).await;
+    ledger::void_bill(&mut conn, id).await.unwrap();
+    assert_eq!(ledger::balance(&mut conn, room).await.unwrap(), 300000);
+
+    ledger::restore_bill(&mut conn, id, 500000, d(2026, 12, 20))
+        .await
+        .unwrap();
+    let b = find(&mut conn, room, "2026-12").await;
+    assert!(!b.voided);
+    assert_eq!(b.amount, 500000);
+    assert_eq!(b.due_date, d(2026, 12, 20));
+    assert_eq!(b.paid, 300000, "saldo is applied to the restored bill");
+    assert_eq!(ledger::balance(&mut conn, room).await.unwrap(), 0);
+
+    // Only voided bills can be restored.
+    assert!(matches!(
+        ledger::restore_bill(&mut conn, id, 500000, d(2026, 12, 20)).await,
+        Err(AppError::BadRequest(_))
+    ));
+    assert_invariants(&mut conn).await;
 }

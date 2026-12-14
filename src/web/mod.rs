@@ -99,6 +99,7 @@ pub fn router(state: AppState) -> Router {
             "/rooms/{id}/payments/{payment_id}/done",
             get(payments::done),
         )
+        .route("/payments/{id}/void", post(payments::void))
         .route("/bills/{id}/edit", get(bills::edit_form))
         .route("/bills/{id}", post(bills::update))
         .route("/bills/{id}/void", post(bills::void))

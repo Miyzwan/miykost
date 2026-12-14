@@ -42,3 +42,5 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
 .radio-row input { width: auto; min-height: 0; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .ok { color: #067647; background: #ecfdf3; border: 1px solid #abefc6; border-radius: 8px; padding: 8px 12px; }
+form.inline { display: inline; }
+.list-row.voided { opacity: .6; }

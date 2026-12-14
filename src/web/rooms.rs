@@ -162,9 +162,11 @@ struct BillView {
 }
 
 struct PaymentView {
+    id: i64,
     date: String,
     amount: String,
     method: &'static str,
+    voided: bool,
 }
 
 struct RoomView {
@@ -175,7 +177,7 @@ struct RoomView {
 
 #[derive(Template)]
 #[template(path = "room_detail.html")]
-struct RoomDetailTemplate {
+pub(super) struct RoomDetailTemplate {
     room: RoomView,
     error: Option<String>,
     balance: String,
@@ -189,13 +191,13 @@ struct RoomDetailTemplate {
     edit_active: bool,
 }
 
-struct RoomEdit {
+pub(super) struct RoomEdit {
     name: String,
     note: String,
     active: bool,
 }
 
-async fn detail_page(
+pub(super) async fn detail_page(
     conn: &mut SqliteConnection,
     room_id: i64,
     error: Option<String>,
@@ -246,9 +248,11 @@ async fn detail_page(
         .await?
         .iter()
         .map(|p| PaymentView {
+            id: p.id,
             date: format_date_id(p.received_on),
             amount: format_rupiah(p.amount),
             method: p.method.label(),
+            voided: p.voided,
         })
         .collect();
 

@@ -1,4 +1,4 @@
-use super::rooms::{bad_request, begin_write, parse_date, ymd};
+use super::rooms::{bad_request, begin_write, parse_date, redirect_room, ymd};
 use super::{AppState, render};
 use crate::error::{AppError, AppResult};
 use crate::ledger::{self, Bill, Method};
@@ -28,6 +28,7 @@ struct PaymentFormTemplate {
     today: String,
     method: String,
     note: String,
+    client_token: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -40,6 +41,25 @@ pub struct PaymentInput {
     method: String,
     #[serde(default)]
     note: String,
+    /// Idempotency token generated with the form (128-bit hex).
+    #[serde(default)]
+    client_token: String,
+}
+
+/// Fresh random 128-bit token, hex encoded.
+fn new_client_token() -> String {
+    use std::fmt::Write;
+    let bytes: [u8; 16] = rand::random();
+    bytes.iter().fold(String::with_capacity(32), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    })
+}
+
+/// The submitted token if it looks like one we generated.
+fn valid_token(t: &str) -> Option<&str> {
+    let t = t.trim();
+    (!t.is_empty() && t.len() <= 64 && t.bytes().all(|b| b.is_ascii_hexdigit())).then_some(t)
 }
 
 async fn form_page(
@@ -74,6 +94,7 @@ async fn form_page(
                 date: ymd(today),
                 method: "cash".into(),
                 note: String::new(),
+                client_token: String::new(),
             }
         }
     };
@@ -91,6 +112,10 @@ async fn form_page(
         today: ymd(today),
         method: input.method,
         note: input.note,
+        // A failed submit inserted nothing, so its token can be reused.
+        client_token: valid_token(&input.client_token)
+            .map(str::to_string)
+            .unwrap_or_else(new_client_token),
     })
 }
 
@@ -112,6 +137,16 @@ async fn do_record(state: &AppState, room_id: i64, form: &PaymentInput) -> AppRe
     let today = today_wib();
     let mut tx = begin_write(&state.pool).await?;
     rooms::get_room(&mut tx, room_id).await?;
+    let token = valid_token(&form.client_token);
+    if let Some(t) = token
+        && let Some(existing) = ledger::payment_by_token(&mut tx, t).await?
+    {
+        // Same form submitted again: show the payment already recorded.
+        return Ok(format!(
+            "/rooms/{}/payments/{}/done",
+            existing.room_id, existing.id
+        ));
+    }
     let amount: Rupiah = parse_rupiah(&form.amount)
         .ok()
         .filter(|a| *a > 0)
@@ -127,7 +162,7 @@ async fn do_record(state: &AppState, room_id: i64, form: &PaymentInput) -> AppRe
 
     let before = ledger::room_bills(&mut tx, room_id).await?;
     let payment_id =
-        ledger::record_payment(&mut tx, room_id, date, amount, method, &form.note).await?;
+        ledger::record_payment(&mut tx, room_id, date, amount, method, &form.note, token).await?;
     let after = ledger::room_bills(&mut tx, room_id).await?;
     tx.commit().await?;
 
@@ -215,11 +250,10 @@ pub async fn done(
 ) -> AppResult<Response> {
     let mut conn = state.pool.acquire().await?;
     let room = rooms::get_room(&mut conn, room_id).await?;
-    let payment = ledger::room_payments(&mut conn, room_id)
-        .await?
-        .into_iter()
-        .find(|p| p.id == payment_id)
-        .ok_or(AppError::NotFound)?;
+    let payment = ledger::get_payment(&mut conn, payment_id).await?;
+    if payment.room_id != room_id {
+        return Err(AppError::NotFound);
+    }
     let bills = ledger::room_bills(&mut conn, room_id).await?;
     let pick = |ids: &str| -> Vec<DoneBill> {
         let ids = parse_ids(ids);
@@ -245,4 +279,30 @@ pub async fn done(
         balance: format_rupiah(ledger::balance(&mut conn, room_id).await?),
     };
     Ok(render(&page)?.into_response())
+}
+
+// ---------------------------------------------------------------- void
+
+async fn do_void(state: &AppState, payment_id: i64) -> AppResult<i64> {
+    let mut tx = begin_write(&state.pool).await?;
+    let p = ledger::get_payment(&mut tx, payment_id).await?;
+    ledger::void_payment(&mut tx, payment_id).await?;
+    tx.commit().await?;
+    Ok(p.room_id)
+}
+
+pub async fn void(
+    State(state): State<AppState>,
+    Path(payment_id): Path<i64>,
+) -> AppResult<Response> {
+    match do_void(&state, payment_id).await {
+        Ok(room_id) => Ok(redirect_room(room_id)),
+        Err(e) => {
+            let msg = bad_request(e)?;
+            let mut conn = state.pool.acquire().await?;
+            let room_id = ledger::get_payment(&mut conn, payment_id).await?.room_id;
+            let page = super::rooms::detail_page(&mut conn, room_id, Some(msg), None).await?;
+            Ok((StatusCode::BAD_REQUEST, render(&page)?).into_response())
+        }
+    }
 }

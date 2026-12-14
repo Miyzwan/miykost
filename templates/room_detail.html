@@ -59,9 +59,14 @@
 <h2>Pembayaran</h2>
 <div class="card">
   {% for p in payments %}
-  <div class="list-row">
-    <div>{{ p.date }}<div class="muted">{{ p.method }}</div></div>
-    <strong>{{ p.amount }}</strong>
+  <div class="list-row{% if p.voided %} voided{% endif %}">
+    <div>{{ p.date }}<div class="muted">{{ p.method }}{% if p.voided %} &middot; Dibatalkan{% endif %}</div></div>
+    <div>
+      {% if p.voided %}<s class="muted">{{ p.amount }}</s>{% else %}<strong>{{ p.amount }}</strong>
+      <form method="post" action="/payments/{{ p.id }}/void" class="inline" onsubmit="return confirm('Batalkan pembayaran ini?')">
+        <button type="submit" class="link">Batalkan</button>
+      </form>{% endif %}
+    </div>
   </div>
   {% endfor %}
   {% if payments.is_empty() %}<p class="muted">Belum ada pembayaran.</p>{% endif %}

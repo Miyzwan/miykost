@@ -1,6 +1,6 @@
 //! Monthly cash-basis report plus a billing-basis summary.
 //!
-//! Cash basis: payments by `received_on`, refunds by `settled_on` (forfeits
+//! Cash basis: non-voided payments by `received_on`, refunds by `settled_on` (forfeits
 //! are not cash), expenses by `spent_on`. Billing basis: the month's
 //! non-voided bills and how much of them has been paid so far.
 
@@ -65,7 +65,7 @@ pub async fn month_report(conn: &mut SqliteConnection, period: Period) -> AppRes
     let rows = sqlx::query(
         "SELECT p.received_on, r.name, p.amount, p.method, p.note
          FROM payments p JOIN rooms r ON r.id = p.room_id
-         WHERE p.received_on LIKE ?1 ORDER BY p.received_on, p.id",
+         WHERE p.received_on LIKE ?1 AND p.voided = 0 ORDER BY p.received_on, p.id",
     )
     .bind(&pattern)
     .fetch_all(&mut *conn)

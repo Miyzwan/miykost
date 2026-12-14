@@ -82,7 +82,7 @@ async fn room_with_bill(pool: &SqlitePool, amount: i64) -> (i64, i64) {
 
 async fn pay(pool: &SqlitePool, room: i64, amount: i64) {
     let mut tx = pool.begin().await.unwrap();
-    ledger::record_payment(&mut tx, room, today_wib(), amount, Method::Cash, "")
+    ledger::record_payment(&mut tx, room, today_wib(), amount, Method::Cash, "", None)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -303,4 +303,87 @@ async fn void_bill_removes_it_from_home() {
     assert!(!html.contains("Rp800.000"), "{html}");
     let html = body(get(&app, &cookie, &format!("/rooms/{room}")).await).await;
     assert!(html.contains("Batal"));
+}
+
+fn token_in(html: &str) -> String {
+    let i = html
+        .find("name=\"client_token\" value=\"")
+        .expect("token field")
+        + 27;
+    html[i..i + 32].to_string()
+}
+
+#[tokio::test]
+async fn void_payment_route_unpays_and_shows_dibatalkan() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    let (room, bill) = room_with_bill(&pool, 800000).await;
+    pay(&pool, room, 800000).await;
+    let pid: i64 = sqlx::query_scalar("SELECT id FROM payments")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let html = body(get(&app, &cookie, &format!("/rooms/{room}")).await).await;
+    assert!(
+        html.contains(&format!("action=\"/payments/{pid}/void\"")),
+        "{html}"
+    );
+    assert!(html.contains("Batalkan pembayaran ini?"));
+
+    let res = post(&app, &cookie, &format!("/payments/{pid}/void"), "").await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert_eq!(location(&res), format!("/rooms/{room}"));
+    let mut conn = pool.acquire().await.unwrap();
+    assert_eq!(ledger::get_bill(&mut conn, bill).await.unwrap().paid, 0);
+    assert_eq!(ledger::balance(&mut conn, room).await.unwrap(), 0);
+    drop(conn);
+
+    let html = body(get(&app, &cookie, &format!("/rooms/{room}")).await).await;
+    assert!(html.contains("Dibatalkan"), "{html}");
+    assert!(!html.contains(&format!("action=\"/payments/{pid}/void\"")));
+
+    assert_eq!(
+        post(&app, &cookie, "/payments/9999/void", "")
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn double_submit_with_same_token_records_one_payment() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    let (room, _) = room_with_bill(&pool, 800000).await;
+    let html = body(get(&app, &cookie, &format!("/rooms/{room}/payments/new")).await).await;
+    let token = token_in(&html);
+    assert!(token.bytes().all(|b| b.is_ascii_hexdigit()), "{token}");
+    assert!(
+        html.contains("onsubmit="),
+        "submit button is disabled on submit"
+    );
+    // A fresh form gets a fresh token.
+    let html2 = body(get(&app, &cookie, &format!("/rooms/{room}/payments/new")).await).await;
+    assert_ne!(token, token_in(&html2));
+
+    let form = format!("amount=300000&method=cash&client_token={token}");
+    let uri = format!("/rooms/{room}/payments/new");
+    let first = post(&app, &cookie, &uri, &form).await;
+    assert_eq!(first.status(), StatusCode::SEE_OTHER);
+    let second = post(&app, &cookie, &uri, &form).await;
+    assert_eq!(second.status(), StatusCode::SEE_OTHER);
+    let pid: i64 = sqlx::query_scalar("SELECT id FROM payments")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        location(&second),
+        format!("/rooms/{room}/payments/{pid}/done")
+    );
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM payments")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
 }

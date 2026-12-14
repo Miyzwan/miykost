@@ -59,7 +59,7 @@ async fn room(pool: &SqlitePool, name: &str) -> i64 {
 
 async fn pay(pool: &SqlitePool, room: i64, date: &str, amount: i64, method: Method) {
     let mut conn = pool.acquire().await.unwrap();
-    ledger::record_payment(&mut conn, room, d(date), amount, method, "")
+    ledger::record_payment(&mut conn, room, d(date), amount, method, "", None)
         .await
         .unwrap();
 }
@@ -336,4 +336,33 @@ async fn expense_web_flow() {
         .await
         .unwrap();
     assert_eq!(n, 0);
+}
+
+#[tokio::test]
+async fn voided_payment_excluded_from_report_and_csv() {
+    let (_app, pool) = common::test_app().await;
+    let a = room(&pool, "A1").await;
+    pay(&pool, a, "2026-12-02", 750000, Method::Cash).await;
+    pay(&pool, a, "2026-12-03", 100000, Method::Qris).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let qris = ledger::room_payments(&mut conn, a)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|x| x.method == Method::Qris)
+        .unwrap();
+    ledger::void_payment(&mut conn, qris.id).await.unwrap();
+    let r = reports::month_report(&mut conn, p("2026-12"))
+        .await
+        .unwrap();
+    assert_eq!(r.income_total, 750000);
+    assert_eq!(r.payments.len(), 1);
+    assert_eq!(r.saldo_held, 750000);
+    assert!(
+        r.income_by_method
+            .iter()
+            .all(|(m, v)| *m != Method::Qris || *v == 0)
+    );
+    let csv = reports::month_csv(&r);
+    assert!(!csv.contains("qris"), "{csv}");
 }

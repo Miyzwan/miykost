@@ -79,7 +79,7 @@ async fn tenant(pool: &SqlitePool, room: i64, name: &str) -> i64 {
 
 async fn pay(pool: &SqlitePool, room: i64, amount: Rupiah) {
     let mut tx = pool.begin().await.unwrap();
-    ledger::record_payment(&mut tx, room, today_wib(), amount, Method::Cash, "")
+    ledger::record_payment(&mut tx, room, today_wib(), amount, Method::Cash, "", None)
         .await
         .unwrap();
     tx.commit().await.unwrap();
