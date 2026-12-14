@@ -1,0 +1,26 @@
+<div class="card room-row" id="room-{{ row.room_id }}">
+  <div class="row-head">
+    <div><strong>{{ row.name }}</strong> <span class="muted">{{ row.payer }}</span></div>
+    <span class="badge {{ row.badge_class }}">{{ row.badge }}</span>
+  </div>
+  <div class="row-money muted">
+    Bulan ini: {{ row.amount }}
+    {% if row.outstanding > 0 %} &middot; Sisa: <strong>{{ row.outstanding_text }}</strong>{% endif %}
+  </div>
+  {% if row.outstanding > 0 %}
+  <div class="row-actions">
+    <details>
+      <summary class="btn">Lunas</summary>
+      <form method="post" action="/rooms/{{ row.room_id }}/pay-all" class="method-picker"
+            hx-post="/rooms/{{ row.room_id }}/pay-all" hx-target="#room-{{ row.room_id }}" hx-swap="outerHTML">
+        <button type="submit" name="method" value="cash">Tunai</button>
+        <button type="submit" name="method" value="transfer">Transfer</button>
+        <button type="submit" name="method" value="qris">QRIS</button>
+      </form>
+    </details>
+    {% if let Some(link) = row.wa_link %}
+    <a class="btn secondary" href="{{ link }}" target="_blank" rel="noopener">Ingatkan WA</a>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>

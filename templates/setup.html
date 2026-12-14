@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Mulai - MiyKost{% endblock %}
+{% block content %}
+<h1>Mulai pakai MiyKost</h1>
+{% if let Some(msg) = error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
+<div class="card">
+  <p>Kamar terdaftar: <strong>{{ room_count }}</strong></p>
+  <p>Penghuni saat ini: <strong>{{ tenant_count }}</strong></p>
+  <p><a href="/rooms">Atur kamar dan penghuni</a></p>
+</div>
+<form method="post" action="/setup" class="stack">
+  <label>Bulan mulai pencatatan
+    <input type="month" name="start_period" value="{{ default_period }}" required>
+  </label>
+  <p class="muted">Tagihan dibuat otomatis mulai bulan ini.</p>
+  <button type="submit">Mulai</button>
+</form>
+{% endblock %}

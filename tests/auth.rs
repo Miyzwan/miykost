@@ -103,7 +103,9 @@ async fn authenticated_root_ok() {
             .unwrap(),
     )
     .await;
-    assert_eq!(res.status(), 200);
+    // Logged in but not yet configured: lands on the setup flow, not the login page.
+    assert_eq!(res.status(), 303);
+    assert_eq!(res.headers()["location"], "/setup");
 }
 
 #[tokio::test]

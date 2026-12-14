@@ -8,6 +8,7 @@ pub mod money;
 pub mod period;
 pub mod rooms;
 pub mod settings;
+pub mod wa;
 pub mod web;
 
 pub use web::AppState;

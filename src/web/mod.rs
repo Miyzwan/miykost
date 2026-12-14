@@ -1,4 +1,6 @@
 pub mod auth;
+pub mod home;
+pub mod setup;
 
 use crate::auth::LoginLimiter;
 use crate::error::{AppError, AppResult};
@@ -30,11 +32,6 @@ async fn healthz() -> &'static str {
     "ok"
 }
 
-// Placeholder until the dashboard lands.
-async fn home() -> &'static str {
-    "MiyKost"
-}
-
 pub fn router(state: AppState) -> Router {
     let public = Router::new()
         .route("/healthz", get(healthz))
@@ -43,7 +40,9 @@ pub fn router(state: AppState) -> Router {
 
     // Every route that needs a logged-in user goes here.
     let protected = Router::new()
-        .route("/", get(home))
+        .route("/", get(home::home))
+        .route("/setup", get(setup::setup_form).post(setup::setup_save))
+        .route("/rooms/{id}/pay-all", post(home::pay_all))
         .route("/logout", post(auth::logout))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
