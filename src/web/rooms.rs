@@ -456,12 +456,10 @@ async fn do_check_in(state: &AppState, room_id: i64, form: &TenantInput) -> AppR
     .await?;
 
     // Decided server-side from the real state, never from the form.
-    if let (CheckIn::FirstInRoom { .. }, Some(start), Some(raw)) =
-        (outcome, s.start_period, form.bill_amount.as_deref())
-    {
+    if let (CheckIn::FirstInRoom { .. }, Some(start)) = (outcome, s.start_period) {
         let period = Period::of(date);
         if period >= start {
-            let amount: Rupiah = parse_rupiah(raw)
+            let amount: Rupiah = parse_rupiah(form.bill_amount.as_deref().unwrap_or(""))
                 .ok()
                 .filter(|a| *a > 0)
                 .ok_or_else(|| AppError::BadRequest("Jumlah tidak valid".into()))?;

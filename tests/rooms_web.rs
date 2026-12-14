@@ -346,3 +346,33 @@ async fn edit_tenant_updates_fields() {
     let t = rooms::get_tenant(&mut conn, a).await.unwrap();
     assert_eq!((t.name.as_str(), t.phone.as_str()), ("Budi S", "0899"));
 }
+
+#[tokio::test]
+async fn first_checkin_without_bill_amount_rejected() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    set_start(&pool, Period::of(today_wib())).await;
+    let room = new_room(&pool, "A1").await;
+    let form = format!(
+        "name=Budi&phone=&emergency_contact=&check_in={}",
+        today_wib()
+    );
+    let res = post(&app, &cookie, &format!("/rooms/{room}/tenants/new"), &form).await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let html = body(res).await;
+    assert!(html.contains("Jumlah tidak valid"));
+    assert!(html.contains("name=\"bill_amount\""));
+    let mut conn = pool.acquire().await.unwrap();
+    assert!(
+        rooms::current_occupants(&mut conn, room, today_wib())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        ledger::room_bills(&mut conn, room)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
