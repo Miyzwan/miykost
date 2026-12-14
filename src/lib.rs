@@ -4,6 +4,7 @@ pub mod db;
 pub mod error;
 pub mod money;
 pub mod period;
+pub mod rooms;
 pub mod settings;
 pub mod web;
 
