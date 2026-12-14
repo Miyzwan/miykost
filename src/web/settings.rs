@@ -277,7 +277,7 @@ async fn do_change_password(
     // Log out every other device; this one stays signed in.
     sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token != ?")
         .bind(user_id)
-        .bind(current_token)
+        .bind(auth::session_key(current_token))
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;

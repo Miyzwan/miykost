@@ -101,6 +101,11 @@ Siapkan remote gratis (pilih salah satu):
   `s3`, provider `Cloudflare`).
 - **Backblaze B2** - gratis 10 GB juga. `rclone config` (tipe `b2`).
 
+Backup berisi data pribadi penghuni dan catatan keuangan. Sebaiknya enkripsi sebelum
+diunggah: buat remote biasa (mis. `r2`), lalu remote kedua bertipe `crypt` yang menunjuk
+ke `r2:nama-bucket/miykost` dan beri nama **`miykost-backup`**. File di cloud pun
+terenkripsi; simpan password crypt di tempat aman, tanpa itu backup tidak bisa dibuka.
+
 Beri nama remote **`miykost-backup`**, dan sesuaikan bucket di `REMOTE` pada
 `backup.sh` bila perlu. Jalankan `rclone config` sebagai user yang menjalankan cron
 (`sudo -u miykost -H rclone config`), tes manual

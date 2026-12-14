@@ -96,17 +96,22 @@ pub async fn login(
             .fetch_optional(&state.pool)
             .await?;
     let password = form.password;
-    let user_id = {
-        let _permit = state.login_limiter.verify_permit().await;
-        tokio::task::spawn_blocking(move || match row {
-            Some((id, hash)) => auth::verify_password(&password, &hash).then_some(id),
-            None => {
-                auth::verify_dummy_password(&password);
-                None
-            }
-        })
-        .await
-        .map_err(|e| AppError::Internal(e.into()))?
+    let user_id = match row {
+        Some((id, hash)) => {
+            let _permit = state.login_limiter.verify_permit().await;
+            tokio::task::spawn_blocking(move || auth::verify_password(&password, &hash))
+                .await
+                .map_err(|e| AppError::Internal(e.into()))?
+                .then_some(id)
+        }
+        None => {
+            // Same wait as a real check, without spending CPU on it.
+            let cost = tokio::task::spawn_blocking(auth::verify_cost)
+                .await
+                .map_err(|e| AppError::Internal(e.into()))?;
+            tokio::time::sleep(cost).await;
+            None
+        }
     };
     let Some(user_id) = user_id else {
         return login_page(StatusCode::OK, Some("Username atau password salah"));
@@ -121,7 +126,7 @@ pub async fn login(
         .execute(&state.pool)
         .await?;
     sqlx::query("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)")
-        .bind(&token)
+        .bind(auth::session_key(&token))
         .bind(user_id)
         .bind(expires)
         .execute(&state.pool)
@@ -138,7 +143,7 @@ pub async fn login(
 pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> AppResult<Response> {
     if let Some(token) = session_token(&headers) {
         sqlx::query("DELETE FROM sessions WHERE token = ?")
-            .bind(token)
+            .bind(auth::session_key(&token))
             .execute(&state.pool)
             .await?;
     }
@@ -159,7 +164,7 @@ fn to_login(req: &Request) -> Response {
 async fn lookup_session(state: &AppState, token: &str) -> AppResult<Option<i64>> {
     let row: Option<(i64, String)> =
         sqlx::query_as("SELECT user_id, expires_at FROM sessions WHERE token = ?")
-            .bind(token)
+            .bind(auth::session_key(token))
             .fetch_optional(&state.pool)
             .await?;
     Ok(row.and_then(|(uid, exp)| {

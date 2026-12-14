@@ -16,13 +16,31 @@ pub fn hash_password(p: &str) -> anyhow::Result<String> {
     Ok(hash.to_string())
 }
 
-/// Burn the same Argon2 time as a real check, for usernames that do not
-/// exist, so response time does not reveal which usernames are valid.
-pub fn verify_dummy_password(p: &str) {
-    static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    let hash = DUMMY
-        .get_or_init(|| hash_password("dummy password for timing").expect("hash dummy password"));
-    let _ = verify_password(p, hash);
+/// How long one Argon2 verification takes on this machine, measured once.
+/// Logins for unknown usernames wait this long without doing the work, so
+/// response time does not reveal which usernames exist and a flood of
+/// made-up usernames costs no CPU.
+pub fn verify_cost() -> Duration {
+    static COST: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+    *COST.get_or_init(|| {
+        let hash = hash_password("dummy password for timing").expect("hash dummy password");
+        let start = Instant::now();
+        let _ = verify_password("not the dummy password", &hash);
+        start.elapsed()
+    })
+}
+
+/// Database key for a session cookie: SHA-256 hex. Only the hash is stored,
+/// so a leaked database or backup holds no cookie that can log in.
+pub fn session_key(token: &str) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+    Sha256::digest(token.as_bytes())
+        .iter()
+        .fold(String::with_capacity(64), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
 }
 
 pub fn verify_password(p: &str, hash: &str) -> bool {
@@ -62,7 +80,8 @@ pub async fn create_user(
     Ok(id)
 }
 
-const MAX_TRACKED_KEYS: usize = 1000;
+/// Most usernames tracked at once; beyond it, new usernames are refused.
+pub const MAX_TRACKED_KEYS: usize = 1000;
 const MAX_CONCURRENT_VERIFY: usize = 4;
 pub const MAX_USERNAME_LEN: usize = 64;
 
@@ -90,15 +109,24 @@ impl LoginLimiter {
 
     /// Atomically count an attempt; `false` (and nothing recorded) when the
     /// username already has 5 attempts in the window.
+    ///
+    /// Memory is bounded: when [`MAX_TRACKED_KEYS`] usernames are tracked
+    /// within the window, new usernames are refused (fail closed). Tracked
+    /// entries are never evicted early, so flooding made-up usernames cannot
+    /// reset the count for a real one.
     pub fn try_acquire(&self, username: &str) -> bool {
         let mut map = self.attempts.lock().unwrap_or_else(|e| e.into_inner());
-        if map.len() > MAX_TRACKED_KEYS {
+        let key = Self::key(username);
+        if !map.contains_key(&key) && map.len() >= MAX_TRACKED_KEYS {
             map.retain(|_, v| {
                 v.retain(|t| t.elapsed() < WINDOW);
                 !v.is_empty()
             });
+            if map.len() >= MAX_TRACKED_KEYS {
+                return false;
+            }
         }
-        let v = map.entry(Self::key(username)).or_default();
+        let v = map.entry(key).or_default();
         v.retain(|t| t.elapsed() < WINDOW);
         if v.len() >= MAX_FAILURES {
             return false;

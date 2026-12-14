@@ -320,3 +320,93 @@ async fn origin_null_is_forbidden() {
     .await;
     assert_eq!(res.status(), 403);
 }
+
+#[tokio::test]
+async fn session_tokens_are_stored_hashed() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    let token = cookie.split_once('=').unwrap().1.to_string();
+    let stored: Vec<String> = sqlx::query_scalar("SELECT token FROM sessions")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_ne!(
+        stored[0], token,
+        "a leaked database or backup must not hold usable cookies"
+    );
+    assert_eq!(stored[0].len(), 64, "sha-256 hex");
+
+    // The cookie still logs in, and logout removes the stored session.
+    let res = send(
+        &app,
+        Request::get("/")
+            .header("cookie", &cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_ne!(
+        res.headers().get("location").map(|v| v.to_str().unwrap()),
+        Some("/login")
+    );
+    send(
+        &app,
+        Request::post("/logout")
+            .header("cookie", &cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+}
+
+#[test]
+fn limiter_memory_is_bounded_and_fails_closed() {
+    let limiter = auth::LoginLimiter::default();
+    for _ in 0..4 {
+        assert!(limiter.try_acquire("owner"));
+    }
+    // Flood with random usernames inside one window.
+    for i in 0..5_000 {
+        limiter.try_acquire(&format!("random{i}"));
+    }
+    assert!(
+        limiter.len() <= auth::MAX_TRACKED_KEYS,
+        "len={}",
+        limiter.len()
+    );
+    // A tracked username keeps its count: the flood cannot reset it.
+    assert!(limiter.try_acquire("owner"));
+    assert!(!limiter.try_acquire("owner"));
+    // While full, new usernames are refused rather than tracked.
+    assert!(!limiter.try_acquire("someone-new"));
+}
+
+#[tokio::test]
+async fn unknown_username_does_not_use_an_argon2_slot() {
+    let pool = miykost::db::connect("sqlite::memory:").await.unwrap();
+    let limiter = std::sync::Arc::new(auth::LoginLimiter::default());
+    let app = miykost::build_app(miykost::AppState {
+        pool,
+        cookie_secure: false,
+        login_limiter: limiter.clone(),
+    });
+    // Hold every verification slot: a request that needs Argon2 would wait forever.
+    let mut held = Vec::new();
+    for _ in 0..4 {
+        held.push(limiter.verify_permit().await);
+    }
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        send(&app, login_req("nobody", "whatever1")),
+    )
+    .await
+    .expect("unknown usernames must not queue for Argon2");
+    assert!(text(res).await.contains("Username atau password salah"));
+    drop(held);
+}
