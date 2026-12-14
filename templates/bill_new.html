@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Tambah tagihan - MiyKost{% endblock %}
+{% block content %}
+<h1>Tambah tagihan</h1>
+<p class="muted">{{ room_name }}</p>
+{% if let Some(msg) = error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
+<form method="post" action="/rooms/{{ room_id }}/bills/new" class="stack">
+  <label>Bulan
+    <input type="month" name="period" value="{{ period }}" min="{{ min }}" max="{{ max }}" required>
+  </label>
+  <label>Nominal tagihan
+    <input type="text" name="amount" value="{{ amount }}" inputmode="numeric" required>
+  </label>
+  <label>Batas bayar
+    <input type="date" name="due_date" value="{{ due_date }}">
+  </label>
+  <p class="muted">Batas bayar kosong = tanggal batas bayar biasa di bulan itu. Tagihan yang pernah dibatalkan untuk bulan itu akan dipulihkan.</p>
+  <button type="submit">Simpan</button>
+</form>
+<p><a href="/rooms/{{ room_id }}">Kembali</a></p>
+{% endblock %}

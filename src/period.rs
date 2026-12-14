@@ -74,6 +74,25 @@ impl Period {
         NaiveDate::from_ymd_opt(self.year, self.month, d).expect("valid period day")
     }
 
+    /// Last day of the period.
+    pub fn last_day(&self) -> NaiveDate {
+        self.next().first_day().pred_opt().expect("valid date")
+    }
+
+    pub fn prev(&self) -> Period {
+        if self.month == 1 {
+            Period {
+                year: self.year - 1,
+                month: 12,
+            }
+        } else {
+            Period {
+                year: self.year,
+                month: self.month - 1,
+            }
+        }
+    }
+
     pub fn next(&self) -> Period {
         if self.month == 12 {
             Period {

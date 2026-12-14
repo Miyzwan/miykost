@@ -10,6 +10,24 @@
     <a class="btn" href="/rooms/{{ room.id }}/payments/new">Catat pembayaran</a>
     {% if can_check_in %}<a class="btn secondary" href="/rooms/{{ room.id }}/tenants/new">Penghuni masuk</a>{% endif %}
   </div>
+  {% if show_writeoff %}
+  <p>Tunggakan kamar kosong: <strong>{{ outstanding }}</strong></p>
+  <form method="post" action="/rooms/{{ room.id }}/writeoff" onsubmit="return confirm('Hapuskan tunggakan kamar ini?')">
+    <button type="submit" class="secondary">Hapuskan tunggakan</button>
+  </form>
+  {% endif %}
+  {% if show_settle %}
+  <div class="actions">
+    <form method="post" action="/rooms/{{ room.id }}/settle" class="inline" onsubmit="return confirm('Kembalikan saldo {{ balance }}?')">
+      <input type="hidden" name="kind" value="refund">
+      <button type="submit" class="secondary">Kembalikan saldo</button>
+    </form>
+    <form method="post" action="/rooms/{{ room.id }}/settle" class="inline" onsubmit="return confirm('Hanguskan saldo {{ balance }}?')">
+      <input type="hidden" name="kind" value="forfeit">
+      <button type="submit" class="secondary">Hanguskan saldo</button>
+    </form>
+  </div>
+  {% endif %}
 </div>
 
 <h2>Penghuni ({{ occupants.len() }}/3)</h2>
@@ -40,6 +58,7 @@
 {% endif %}
 
 <h2>Tagihan</h2>
+<p><a href="/rooms/{{ room.id }}/bills/new">Tambah tagihan</a></p>
 <div class="card">
   {% for b in bills %}
   <div class="list-row">

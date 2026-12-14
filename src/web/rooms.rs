@@ -183,6 +183,11 @@ pub(super) struct RoomDetailTemplate {
     balance: String,
     paid_through: Option<String>,
     can_check_in: bool,
+    /// Room is empty and still owes money: offer to write it off.
+    show_writeoff: bool,
+    /// Room is empty and still holds saldo: offer refund / forfeit.
+    show_settle: bool,
+    outstanding: String,
     occupants: Vec<OccupantView>,
     bills: Vec<BillView>,
     payments: Vec<PaymentView>,
@@ -208,6 +213,7 @@ pub(super) async fn detail_page(
     let s = settings::load(conn).await?;
     let occ = rooms::current_occupants(conn, room_id, today).await?;
     let balance = ledger::balance(conn, room_id).await?;
+    let outstanding = ledger::outstanding(conn, room_id).await?;
     let bills = ledger::room_bills(conn, room_id).await?;
 
     let paid_through = bills
@@ -263,6 +269,9 @@ pub(super) async fn detail_page(
     });
     Ok(RoomDetailTemplate {
         can_check_in: room.active && occ.len() < rooms::MAX_OCCUPANTS,
+        show_writeoff: occ.is_empty() && outstanding > 0,
+        show_settle: occ.is_empty() && balance > 0,
+        outstanding: format_rupiah(outstanding),
         room: RoomView {
             id: room.id,
             name: room.name,
@@ -350,7 +359,83 @@ pub async fn set_payer(
     Ok(redirect_room(room_id))
 }
 
+// ------------------------------------------------- empty-room money actions
+
+async fn require_empty(conn: &mut SqliteConnection, room_id: i64) -> AppResult<()> {
+    rooms::get_room(conn, room_id).await?;
+    if !rooms::current_occupants(conn, room_id, today_wib())
+        .await?
+        .is_empty()
+    {
+        return Err(AppError::BadRequest("Kamar masih berisi penghuni".into()));
+    }
+    Ok(())
+}
+
+async fn detail_error(state: &AppState, room_id: i64, e: AppError) -> AppResult<Response> {
+    let msg = bad_request(e)?;
+    let mut conn = state.pool.acquire().await?;
+    let page = detail_page(&mut conn, room_id, Some(msg), None).await?;
+    Ok((StatusCode::BAD_REQUEST, render(&page)?).into_response())
+}
+
+async fn do_writeoff(state: &AppState, room_id: i64) -> AppResult<()> {
+    let mut tx = begin_write(&state.pool).await?;
+    require_empty(&mut tx, room_id).await?;
+    ledger::write_off(&mut tx, room_id).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// `POST /rooms/{id}/writeoff`: forgive an empty room's remaining debt.
+pub async fn writeoff(
+    State(state): State<AppState>,
+    Path(room_id): Path<i64>,
+) -> AppResult<Response> {
+    match do_writeoff(&state, room_id).await {
+        Ok(()) => Ok(redirect_room(room_id)),
+        Err(e) => detail_error(&state, room_id, e).await,
+    }
+}
+
+#[derive(Deserialize)]
+pub struct SettleForm {
+    #[serde(default)]
+    kind: String,
+}
+
+fn settle_kind(s: &str) -> AppResult<SettleKind> {
+    match s.trim() {
+        "refund" => Ok(SettleKind::Refund),
+        "forfeit" => Ok(SettleKind::Forfeit),
+        _ => Err(AppError::BadRequest("Pilih Kembalikan atau Hangus".into())),
+    }
+}
+
+async fn do_settle(state: &AppState, room_id: i64, form: &SettleForm) -> AppResult<()> {
+    let mut tx = begin_write(&state.pool).await?;
+    require_empty(&mut tx, room_id).await?;
+    let kind = settle_kind(&form.kind)?;
+    ledger::settle(&mut tx, room_id, today_wib(), kind, "Saldo kamar kosong").await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// `POST /rooms/{id}/settle`: refund or forfeit an empty room's saldo, dated today.
+pub async fn settle(
+    State(state): State<AppState>,
+    Path(room_id): Path<i64>,
+    Form(form): Form<SettleForm>,
+) -> AppResult<Response> {
+    match do_settle(&state, room_id, &form).await {
+        Ok(()) => Ok(redirect_room(room_id)),
+        Err(e) => detail_error(&state, room_id, e).await,
+    }
+}
+
 // ------------------------------------------------------------ check-in
+
+const BLOCKED: &str = "Selesaikan tunggakan atau saldo kamar ini dulu";
 
 #[derive(Template)]
 #[template(path = "tenant_form.html")]
@@ -368,6 +453,10 @@ struct TenantFormTemplate {
     show_bill: bool,
     bill_amount: String,
     due_date: String,
+    /// The month of the check-in already has a bill: explain instead of asking.
+    bill_note: Option<String>,
+    /// Empty room still has debt or saldo from the previous tenant.
+    blocked: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -408,15 +497,37 @@ async fn check_in_page(
 ) -> AppResult<TenantFormTemplate> {
     let today = today_wib();
     let room = rooms::get_room(conn, room_id).await?;
-    let bill = first_bill_applicable(conn, room_id, today).await?;
+    let mut bill = first_bill_applicable(conn, room_id, today).await?;
     let input = input.unwrap_or_default();
     let or = |v: String, d: String| if v.trim().is_empty() { d } else { v };
     let check_in = or(input.check_in, ymd(today));
+    let mut bill_note = None;
+    if bill.is_some() {
+        let period = Period::of(parse_date(&check_in, today).unwrap_or(today));
+        if let Some(existing) = ledger::bill_for_period(conn, room_id, period).await? {
+            bill = None;
+            bill_note = Some(format!(
+                "Tagihan {} untuk kamar ini sudah ada ({}). Ubah di halaman kamar bila perlu.",
+                period.label(),
+                format_rupiah(existing.amount)
+            ));
+        }
+    }
+    let empty = rooms::current_occupants(conn, room_id, today)
+        .await?
+        .is_empty();
+    let blocked = empty
+        && (ledger::outstanding(conn, room_id).await? > 0
+            || ledger::balance(conn, room_id).await? > 0);
+    // The blocked notice (with a link) replaces the same plain error.
+    let error = error.filter(|m| !(blocked && m == BLOCKED));
     Ok(TenantFormTemplate {
         title: format!("Penghuni masuk: {}", room.name),
         action: format!("/rooms/{room_id}/tenants/new"),
         room_id,
         error,
+        bill_note,
+        blocked,
         is_new: true,
         name: input.name,
         phone: input.phone,
@@ -460,15 +571,27 @@ async fn do_check_in(state: &AppState, room_id: i64, form: &TenantInput) -> AppR
     .await?;
 
     // Decided server-side from the real state, never from the form.
-    if let (CheckIn::FirstInRoom { .. }, Some(start)) = (outcome, s.start_period) {
+    if let CheckIn::FirstInRoom { .. } = outcome {
+        // The previous tenant's debt or saldo must not pass to the new one.
+        if ledger::outstanding(&mut tx, room_id).await? > 0
+            || ledger::balance(&mut tx, room_id).await? > 0
+        {
+            return Err(AppError::BadRequest(BLOCKED.into()));
+        }
         let period = Period::of(date);
-        if period >= start {
+        let billed = ledger::bill_for_period(&mut tx, room_id, period)
+            .await?
+            .is_some();
+        // A month that already has a bill (voided or not) keeps it as is.
+        if s.start_period.is_some_and(|start| period >= start) && !billed {
             let amount: Rupiah = parse_rupiah(form.bill_amount.as_deref().unwrap_or(""))
                 .ok()
                 .filter(|a| *a > 0)
                 .ok_or_else(|| AppError::BadRequest("Jumlah tidak valid".into()))?;
             let due = parse_date(form.due_date.as_deref().unwrap_or(""), date)?;
-            ledger::create_bill(&mut tx, room_id, period, amount, 1, due).await?;
+            ledger::create_bill(&mut tx, room_id, period, amount, 1, due)
+                .await?
+                .ok_or_else(|| AppError::BadRequest("Tagihan bulan ini sudah ada".into()))?;
         }
     }
     tx.commit().await?;
@@ -518,6 +641,8 @@ fn edit_page(
         show_bill: false,
         bill_amount: String::new(),
         due_date: String::new(),
+        bill_note: None,
+        blocked: false,
     }
 }
 
@@ -585,6 +710,9 @@ struct CheckoutTemplate {
     today: String,
     need_payer: bool,
     others: Vec<OtherView>,
+    need_debt: bool,
+    outstanding: String,
+    debt: String,
     need_settle: bool,
     balance: String,
     settle: String,
@@ -596,6 +724,9 @@ pub struct CheckoutForm {
     date: String,
     #[serde(default)]
     new_payer: String,
+    /// `keep` or `writeoff`, when the last tenant leaves with debt.
+    #[serde(default)]
+    debt: String,
     #[serde(default)]
     settle: String,
 }
@@ -614,7 +745,15 @@ async fn checkout_page(
         .into_iter()
         .filter(|o| o.id != t.id)
         .collect();
-    let balance = ledger::balance(conn, t.room_id).await?;
+    // What the room will owe / hold once this (last) tenant has left on the
+    // chosen date: bills for later months get voided.
+    let date = parse_date(&input.date, today).unwrap_or(today);
+    let last = t.check_out.is_none() && others.is_empty();
+    let (outstanding, balance) = if last {
+        ledger::checkout_preview(conn, t.room_id, Period::of(date)).await?
+    } else {
+        (0, 0)
+    };
     let chosen = input.new_payer.trim().parse::<i64>().ok();
     Ok(CheckoutTemplate {
         tenant_id: t.id,
@@ -637,12 +776,10 @@ async fn checkout_page(
                 name: o.name,
             })
             .collect(),
-        need_settle: t.check_out.is_none()
-            && rooms::current_occupants(conn, t.room_id, today)
-                .await?
-                .len()
-                <= 1
-            && balance > 0,
+        need_debt: outstanding > 0,
+        outstanding: format_rupiah(outstanding),
+        debt: input.debt,
+        need_settle: balance > 0,
         balance: format_rupiah(balance),
         settle: input.settle,
     })
@@ -670,16 +807,27 @@ async fn do_checkout(state: &AppState, id: i64, form: &CheckoutForm) -> AppResul
         ),
     };
     let outcome = rooms::check_out(&mut tx, id, date, new_payer, today).await?;
-    if outcome == CheckOut::RoomNowEmpty && ledger::balance(&mut tx, t.room_id).await? > 0 {
-        let kind = match form.settle.as_str() {
-            "refund" => SettleKind::Refund,
-            "forfeit" => SettleKind::Forfeit,
-            _ => {
-                return Err(AppError::BadRequest("Pilih Kembalikan atau Hangus".into()));
+    if outcome == CheckOut::RoomNowEmpty {
+        let room = t.room_id;
+        // Nobody lives here after `date`: later months are not owed.
+        ledger::void_bills_after(&mut tx, room, Period::of(date)).await?;
+        if ledger::outstanding(&mut tx, room).await? > 0 {
+            match form.debt.trim() {
+                "keep" => {}
+                "writeoff" => ledger::write_off(&mut tx, room).await?,
+                _ => {
+                    return Err(AppError::BadRequest(
+                        "Pilih Tetap ditagih atau Hapuskan".into(),
+                    ));
+                }
             }
-        };
-        let note = format!("Keluar: {}", t.name);
-        ledger::settle(&mut tx, t.room_id, date, kind, &note).await?;
+        }
+        if ledger::balance(&mut tx, room).await? > 0 {
+            let kind = settle_kind(&form.settle)?;
+            let note = format!("Keluar: {}", t.name);
+            // Dated today: the day the money is actually returned.
+            ledger::settle(&mut tx, room, today, kind, &note).await?;
+        }
     }
     tx.commit().await?;
     Ok(t.room_id)

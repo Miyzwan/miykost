@@ -82,6 +82,12 @@ pub fn router(state: AppState) -> Router {
             get(rooms::check_in_form).post(rooms::check_in),
         )
         .route("/rooms/{id}/payer", post(rooms::set_payer))
+        .route("/rooms/{id}/writeoff", post(rooms::writeoff))
+        .route("/rooms/{id}/settle", post(rooms::settle))
+        .route(
+            "/rooms/{id}/bills/new",
+            get(bills::new_form).post(bills::create),
+        )
         .route(
             "/tenants/{id}/edit",
             get(rooms::tenant_edit_form).post(rooms::tenant_edit),

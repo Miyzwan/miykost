@@ -376,3 +376,412 @@ async fn first_checkin_without_bill_amount_rejected() {
             .is_empty()
     );
 }
+
+fn prev_period() -> Period {
+    use chrono::{Datelike, Duration};
+    Period::of(today_wib().with_day(1).unwrap() - Duration::days(1))
+}
+
+async fn bill_now(pool: &SqlitePool, room: i64, period: Period, amount: Rupiah) -> i64 {
+    let mut tx = pool.begin().await.unwrap();
+    let id = ledger::create_bill(&mut tx, room, period, amount, 1, period.day(10))
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+async fn checkout_today(app: &axum::Router, cookie: &str, t: i64, extra: &str) -> StatusCode {
+    let form = format!("date={}{extra}", today_wib());
+    post(app, cookie, &format!("/tenants/{t}/checkout"), &form)
+        .await
+        .status()
+}
+
+// C2 ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn check_in_when_month_already_billed_skips_first_bill() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    let now = Period::of(today_wib());
+    set_start(&pool, now).await;
+    let room = new_room(&pool, "A1").await;
+    let t = tenant(&pool, room, "Budi").await;
+    bill_now(&pool, room, now, 750000).await;
+    pay(&pool, room, 750000).await;
+    assert_eq!(
+        checkout_today(&app, &cookie, t, "").await,
+        StatusCode::SEE_OTHER
+    );
+
+    let html = body(get(&app, &cookie, &format!("/rooms/{room}/tenants/new")).await).await;
+    assert!(
+        html.contains(&format!(
+            "Tagihan {} untuk kamar ini sudah ada (Rp750.000). Ubah di halaman kamar bila perlu.",
+            now.label()
+        )),
+        "{html}"
+    );
+    assert!(!html.contains("name=\"bill_amount\""), "{html}");
+
+    let form = format!(
+        "name=Sari&phone=&emergency_contact=&check_in={}",
+        today_wib()
+    );
+    let res = post(&app, &cookie, &format!("/rooms/{room}/tenants/new"), &form).await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    let mut conn = pool.acquire().await.unwrap();
+    assert_eq!(ledger::room_bills(&mut conn, room).await.unwrap().len(), 1);
+    assert_eq!(
+        rooms::current_occupants(&mut conn, room, today_wib())
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+// I1 ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn last_checkout_with_debt_requires_choice_and_keep_blocks_check_in() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    let now = Period::of(today_wib());
+    set_start(&pool, now).await;
+    let room = new_room(&pool, "A1").await;
+    let t = tenant(&pool, room, "Budi").await;
+    bill_now(&pool, room, now, 750000).await;
+
+    let html = body(get(&app, &cookie, &format!("/tenants/{t}/checkout")).await).await;
+    assert!(
+        html.contains("Tetap ditagih") && html.contains("Hapuskan"),
+        "{html}"
+    );
+    assert!(html.contains("Rp750.000"));
+
+    let res = post(
+        &app,
+        &cookie,
+        &format!("/tenants/{t}/checkout"),
+        &format!("date={}", today_wib()),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        body(res)
+            .await
+            .contains("Pilih Tetap ditagih atau Hapuskan")
+    );
+    {
+        let mut conn = pool.acquire().await.unwrap();
+        assert!(
+            rooms::get_tenant(&mut conn, t)
+                .await
+                .unwrap()
+                .check_out
+                .is_none()
+        );
+    }
+
+    assert_eq!(
+        checkout_today(&app, &cookie, t, "&debt=keep").await,
+        StatusCode::SEE_OTHER
+    );
+    {
+        let mut conn = pool.acquire().await.unwrap();
+        assert_eq!(ledger::outstanding(&mut conn, room).await.unwrap(), 750000);
+    }
+
+    let html = body(get(&app, &cookie, &format!("/rooms/{room}/tenants/new")).await).await;
+    assert!(
+        html.contains("Selesaikan tunggakan atau saldo kamar ini dulu"),
+        "{html}"
+    );
+    let form = format!(
+        "name=Sari&phone=&emergency_contact=&check_in={}",
+        today_wib()
+    );
+    let res = post(&app, &cookie, &format!("/rooms/{room}/tenants/new"), &form).await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let html = body(res).await;
+    assert!(html.contains("Selesaikan tunggakan atau saldo kamar ini dulu"));
+    assert!(html.contains(&format!("href=\"/rooms/{room}\"")));
+    let mut conn = pool.acquire().await.unwrap();
+    assert!(
+        rooms::current_occupants(&mut conn, room, today_wib())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn writeoff_at_checkout_allows_next_check_in() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    let now = Period::of(today_wib());
+    set_start(&pool, now).await;
+    let room = new_room(&pool, "A1").await;
+    let t = tenant(&pool, room, "Budi").await;
+    let bill = bill_now(&pool, room, now, 750000).await;
+    pay(&pool, room, 300000).await;
+
+    assert_eq!(
+        checkout_today(&app, &cookie, t, "&debt=writeoff").await,
+        StatusCode::SEE_OTHER
+    );
+    {
+        let mut conn = pool.acquire().await.unwrap();
+        let b = ledger::get_bill(&mut conn, bill).await.unwrap();
+        assert_eq!((b.amount, b.paid), (300000, 300000));
+        assert_eq!(ledger::outstanding(&mut conn, room).await.unwrap(), 0);
+    }
+    let form = format!(
+        "name=Sari&phone=&emergency_contact=&check_in={}",
+        today_wib()
+    );
+    let res = post(&app, &cookie, &format!("/rooms/{room}/tenants/new"), &form).await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn backdated_last_checkout_voids_later_bill_and_refunds_freed_saldo() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    let now = Period::of(today_wib());
+    let prev = prev_period();
+    set_start(&pool, prev).await;
+    let room = new_room(&pool, "A1").await;
+    let t = {
+        let mut conn = pool.acquire().await.unwrap();
+        match rooms::check_in(
+            &mut conn,
+            room,
+            rooms::NewTenant {
+                name: "Budi".into(),
+                phone: String::new(),
+                emergency_contact: String::new(),
+                check_in: today_wib() - chrono::Duration::days(100),
+            },
+            today_wib(),
+        )
+        .await
+        .unwrap()
+        {
+            rooms::CheckIn::FirstInRoom { tenant_id } => tenant_id,
+            other => panic!("{other:?}"),
+        }
+    };
+    bill_now(&pool, room, prev, 750000).await;
+    let later = bill_now(&pool, room, now, 750000).await;
+    pay(&pool, room, 1_600_000).await; // both paid, saldo 100.000
+
+    let left = prev.last_day();
+    let res = post(
+        &app,
+        &cookie,
+        &format!("/tenants/{t}/checkout"),
+        &format!("date={left}&settle=refund"),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+
+    let mut conn = pool.acquire().await.unwrap();
+    assert!(ledger::get_bill(&mut conn, later).await.unwrap().voided);
+    let (amount, kind, on): (i64, String, String) =
+        sqlx::query_as("SELECT amount, kind, settled_on FROM settlements WHERE room_id = ?1")
+            .bind(room)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(amount, 850000, "refund = 100.000 saldo + 750.000 freed");
+    assert_eq!(kind, "refund");
+    assert_eq!(
+        on,
+        today_wib().to_string(),
+        "settled on the day money returns"
+    );
+    assert_eq!(ledger::balance(&mut conn, room).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn empty_room_writeoff_and_settle_actions() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    let now = Period::of(today_wib());
+    set_start(&pool, now).await;
+
+    // Empty room with debt.
+    let debt = new_room(&pool, "A1").await;
+    bill_now(&pool, debt, now, 750000).await;
+    pay(&pool, debt, 200000).await;
+    let html = body(get(&app, &cookie, &format!("/rooms/{debt}")).await).await;
+    assert!(
+        html.contains(&format!("action=\"/rooms/{debt}/writeoff\"")),
+        "{html}"
+    );
+    assert!(html.contains("Hapuskan tunggakan"));
+    let res = post(&app, &cookie, &format!("/rooms/{debt}/writeoff"), "").await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    {
+        let mut conn = pool.acquire().await.unwrap();
+        assert_eq!(ledger::outstanding(&mut conn, debt).await.unwrap(), 0);
+    }
+
+    // Empty room with saldo.
+    let saldo = new_room(&pool, "A2").await;
+    pay(&pool, saldo, 500000).await;
+    let html = body(get(&app, &cookie, &format!("/rooms/{saldo}")).await).await;
+    assert!(
+        html.contains("Kembalikan saldo") && html.contains("Hanguskan saldo"),
+        "{html}"
+    );
+    let res = post(
+        &app,
+        &cookie,
+        &format!("/rooms/{saldo}/settle"),
+        "kind=bogus",
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let res = post(
+        &app,
+        &cookie,
+        &format!("/rooms/{saldo}/settle"),
+        "kind=refund",
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    {
+        let mut conn = pool.acquire().await.unwrap();
+        let (amount, kind, on): (i64, String, String) =
+            sqlx::query_as("SELECT amount, kind, settled_on FROM settlements WHERE room_id = ?1")
+                .bind(saldo)
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap();
+        assert_eq!((amount, kind.as_str()), (500000, "refund"));
+        assert_eq!(on, today_wib().to_string());
+        assert_eq!(ledger::balance(&mut conn, saldo).await.unwrap(), 0);
+    }
+
+    // Occupied room: both actions refused.
+    let busy = new_room(&pool, "A3").await;
+    tenant(&pool, busy, "Budi").await;
+    pay(&pool, busy, 100000).await;
+    let res = post(
+        &app,
+        &cookie,
+        &format!("/rooms/{busy}/settle"),
+        "kind=refund",
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let res = post(&app, &cookie, &format!("/rooms/{busy}/writeoff"), "").await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        post(&app, &cookie, "/rooms/9999/writeoff", "")
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+// I5 ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn add_bill_creates_restores_and_validates() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    let now = Period::of(today_wib());
+    let prev = prev_period();
+    set_start(&pool, prev).await;
+    let room = new_room(&pool, "A1").await;
+    tenant(&pool, room, "Budi").await;
+    let voided = bill_now(&pool, room, now, 750000).await;
+    {
+        let mut tx = pool.begin().await.unwrap();
+        ledger::void_bill(&mut tx, voided).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    let html = body(get(&app, &cookie, &format!("/rooms/{room}")).await).await;
+    assert!(
+        html.contains(&format!("href=\"/rooms/{room}/bills/new\"")),
+        "{html}"
+    );
+    let res = get(&app, &cookie, &format!("/rooms/{room}/bills/new")).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let html = body(res).await;
+    assert!(html.contains("type=\"month\""));
+    assert!(html.contains(&format!("value=\"{now}\"")), "{html}");
+    assert!(
+        html.contains(&format!("value=\"{}\"", now.day(10))),
+        "{html}"
+    );
+
+    let uri = format!("/rooms/{room}/bills/new");
+    // Restores the voided bill with the new amount.
+    let res = post(
+        &app,
+        &cookie,
+        &uri,
+        &format!("period={now}&amount=600.000&due_date="),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert_eq!(res.headers()["location"], format!("/rooms/{room}").as_str());
+    {
+        let mut conn = pool.acquire().await.unwrap();
+        let b = ledger::get_bill(&mut conn, voided).await.unwrap();
+        assert!(!b.voided);
+        assert_eq!(b.amount, 600000);
+        assert_eq!(b.due_date, now.day(10));
+    }
+    // Existing non-voided bill.
+    let res = post(&app, &cookie, &uri, &format!("period={now}&amount=600000")).await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(body(res).await.contains("Tagihan bulan itu sudah ada"));
+    // New bill for an earlier month.
+    let res = post(
+        &app,
+        &cookie,
+        &uri,
+        &format!("period={prev}&amount=500000&due_date={}", prev.day(20)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    {
+        let mut conn = pool.acquire().await.unwrap();
+        let b = ledger::bill_for_period(&mut conn, room, prev)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((b.amount, b.due_date), (500000, prev.day(20)));
+    }
+    // Out of range months and bad amounts.
+    for bad in [
+        now.next().to_string(),
+        prev_of(prev).to_string(),
+        "nope".into(),
+    ] {
+        let res = post(&app, &cookie, &uri, &format!("period={bad}&amount=500000")).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{bad}");
+        assert!(body(res).await.contains("Bulan tidak valid"));
+    }
+    let res = post(&app, &cookie, &uri, &format!("period={now}&amount=0")).await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(body(res).await.contains("Jumlah tidak valid"));
+    assert_eq!(
+        get(&app, &cookie, "/rooms/9999/bills/new").await.status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+fn prev_of(p: Period) -> Period {
+    use chrono::Duration;
+    Period::of(p.first_day() - Duration::days(1))
+}

@@ -103,7 +103,9 @@ async fn mid_month_checkin_not_billed_by_generator() {
     let (_app, pool) = common::test_app().await;
     let mut conn = pool.acquire().await.unwrap();
     let a = rooms::create_room(&mut conn, "A", "").await.unwrap();
-    set_start(&mut conn, "2026-12").await;
+    // Start month is November: the generator only looks at the 1st of later
+    // months (the start month itself is counted on "today", see below).
+    set_start(&mut conn, "2026-11").await;
     add(&mut conn, a, "Budi", d(2026, 12, 20)).await;
 
     assert_eq!(ensure_bills(&mut conn, d(2026, 12, 21)).await.unwrap(), 0);
@@ -145,4 +147,28 @@ async fn inactive_room_skipped() {
         .unwrap();
     set_start(&mut conn, "2026-12").await;
     assert_eq!(ensure_bills(&mut conn, d(2026, 12, 14)).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn start_month_bills_tenant_who_moved_in_mid_month() {
+    let (_app, pool) = common::test_app().await;
+    let mut conn = pool.acquire().await.unwrap();
+    let a = rooms::create_room(&mut conn, "A", "").await.unwrap();
+    add(&mut conn, a, "Budi", d(2026, 12, 5)).await;
+    set_start(&mut conn, "2026-12").await;
+    assert_eq!(ensure_bills(&mut conn, d(2026, 12, 14)).await.unwrap(), 1);
+    let bills = ledger::room_bills(&mut conn, a).await.unwrap();
+    assert_eq!(bills.len(), 1);
+    assert_eq!(bills[0].period, p("2026-12"));
+    assert_eq!(bills[0].amount, 750_000);
+}
+
+#[tokio::test]
+async fn past_start_month_counted_on_its_last_day() {
+    let (_app, pool) = common::test_app().await;
+    let mut conn = pool.acquire().await.unwrap();
+    let a = rooms::create_room(&mut conn, "A", "").await.unwrap();
+    add(&mut conn, a, "Budi", d(2026, 11, 20)).await;
+    set_start(&mut conn, "2026-11").await;
+    assert_eq!(ensure_bills(&mut conn, d(2026, 12, 14)).await.unwrap(), 2);
 }

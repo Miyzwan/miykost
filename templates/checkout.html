@@ -16,6 +16,13 @@
     </select>
   </label>
   {% endif %}
+  {% if need_debt %}
+  <fieldset class="card stack">
+    <legend>Tunggakan kamar: <strong>{{ outstanding }}</strong></legend>
+    <label class="radio-row"><input type="radio" name="debt" value="keep" required{% if debt == "keep" %} checked{% endif %}> Tetap ditagih</label>
+    <label class="radio-row"><input type="radio" name="debt" value="writeoff" required{% if debt == "writeoff" %} checked{% endif %}> Hapuskan</label>
+  </fieldset>
+  {% endif %}
   {% if need_settle %}
   <fieldset class="card stack">
     <legend>Saldo kamar: <strong>{{ balance }}</strong></legend>

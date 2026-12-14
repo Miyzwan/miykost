@@ -566,6 +566,46 @@ pub async fn restore_bill(
     reconcile_room(conn, bill.room_id).await
 }
 
+/// Void every non-voided bill of the room for a period after `last`
+/// (months after the last tenant left); their money returns to saldo.
+///
+/// Multi-statement: callers must wrap this in a transaction.
+pub async fn void_bills_after(
+    conn: &mut SqliteConnection,
+    room_id: i64,
+    last: Period,
+) -> AppResult<()> {
+    for b in room_bills(conn, room_id).await? {
+        if !b.voided && b.period > last {
+            void_bill(conn, b.id).await?;
+        }
+    }
+    Ok(())
+}
+
+/// What `(outstanding, saldo)` the room would have after
+/// [`void_bills_after`]`(last)` and reconciling, without changing anything.
+pub async fn checkout_preview(
+    conn: &mut SqliteConnection,
+    room_id: i64,
+    last: Period,
+) -> AppResult<(Rupiah, Rupiah)> {
+    let bills = room_bills(conn, room_id).await?;
+    let live = bills.iter().filter(|b| !b.voided);
+    let freed: Rupiah = live
+        .clone()
+        .filter(|b| b.period > last)
+        .map(|b| b.paid)
+        .sum();
+    let owed: Rupiah = live
+        .filter(|b| b.period <= last)
+        .map(|b| (b.amount - b.paid).max(0))
+        .sum();
+    let pool = balance(conn, room_id).await? + freed;
+    let applied = pool.clamp(0, owed);
+    Ok((owed - applied, pool - applied))
+}
+
 /// The room's bill for `period`, voided or not.
 pub async fn bill_for_period(
     conn: &mut SqliteConnection,
