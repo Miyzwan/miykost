@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Pembayaran tercatat - MiyKost{% endblock %}
+{% block content %}
+<h1>Pembayaran tercatat</h1>
+<p class="muted">{{ room_name }} &middot; {{ amount }} &middot; {{ date }} &middot; {{ method }}</p>
+<div class="card">
+  {% if !lunas.is_empty() %}
+  <h2>Lunas</h2>
+  {% for b in lunas %}
+  <div class="list-row"><div><strong>{{ b.period }}</strong></div><div><span class="badge badge-lunas">Lunas</span> {{ b.amount }}</div></div>
+  {% endfor %}
+  {% endif %}
+  {% if !sebagian.is_empty() %}
+  <h2>Sebagian</h2>
+  {% for b in sebagian %}
+  <div class="list-row"><div><strong>{{ b.period }}</strong><div class="muted">Dibayar {{ b.paid }} dari {{ b.amount }}</div></div><div><span class="badge badge-sebagian">Sebagian</span> sisa {{ b.remaining }}</div></div>
+  {% endfor %}
+  {% endif %}
+  {% if lunas.is_empty() && sebagian.is_empty() %}<p class="muted">Tidak ada tagihan yang terpengaruh; seluruhnya masuk saldo kamar.</p>{% endif %}
+  <p>Saldo kamar: <strong>{{ balance }}</strong></p>
+</div>
+<p><a class="btn" href="/rooms/{{ room_id }}">Kembali ke kamar</a></p>
+{% endblock %}

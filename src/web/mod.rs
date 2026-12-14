@@ -1,5 +1,7 @@
 pub mod auth;
+pub mod bills;
 pub mod home;
+pub mod payments;
 pub mod rooms;
 pub mod setup;
 
@@ -60,6 +62,17 @@ pub fn router(state: AppState) -> Router {
             get(rooms::checkout_form).post(rooms::checkout),
         )
         .route("/tenants/past", get(rooms::past))
+        .route(
+            "/rooms/{id}/payments/new",
+            get(payments::form).post(payments::create),
+        )
+        .route(
+            "/rooms/{id}/payments/{payment_id}/done",
+            get(payments::done),
+        )
+        .route("/bills/{id}/edit", get(bills::edit_form))
+        .route("/bills/{id}", post(bills::update))
+        .route("/bills/{id}/void", post(bills::void))
         .route("/logout", post(auth::logout))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),

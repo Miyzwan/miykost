@@ -382,6 +382,24 @@ pub async fn set_bill_amount(
     reconcile_room(conn, bill.room_id).await
 }
 
+/// Change a bill's due date.
+pub async fn set_bill_due_date(
+    conn: &mut SqliteConnection,
+    bill_id: i64,
+    due: NaiveDate,
+) -> AppResult<()> {
+    let bill = get_bill(conn, bill_id).await?;
+    if bill.voided {
+        return Err(AppError::BadRequest("Tagihan sudah dibatalkan".into()));
+    }
+    sqlx::query("UPDATE bills SET due_date = ?1 WHERE id = ?2")
+        .bind(ymd(due))
+        .bind(bill_id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// Void a bill: its allocations return to saldo, which is then reconciled.
 ///
 /// Multi-statement: callers must wrap this in a transaction.

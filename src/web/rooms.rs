@@ -18,7 +18,7 @@ use serde::Deserialize;
 use sqlx::{Sqlite, SqliteConnection, SqlitePool, Transaction};
 
 /// Open a write transaction; a busy database becomes a retryable message.
-async fn begin_write(pool: &SqlitePool) -> AppResult<Transaction<'static, Sqlite>> {
+pub(super) async fn begin_write(pool: &SqlitePool) -> AppResult<Transaction<'static, Sqlite>> {
     match pool.begin_with("BEGIN IMMEDIATE").await {
         Ok(tx) => Ok(tx),
         Err(e) if is_busy(&e) => Err(AppError::BadRequest(
@@ -28,7 +28,7 @@ async fn begin_write(pool: &SqlitePool) -> AppResult<Transaction<'static, Sqlite
     }
 }
 
-fn parse_date(s: &str, default: NaiveDate) -> AppResult<NaiveDate> {
+pub(super) fn parse_date(s: &str, default: NaiveDate) -> AppResult<NaiveDate> {
     let s = s.trim();
     if s.is_empty() {
         return Ok(default);
@@ -37,16 +37,16 @@ fn parse_date(s: &str, default: NaiveDate) -> AppResult<NaiveDate> {
         .map_err(|_| AppError::BadRequest("Tanggal tidak valid".into()))
 }
 
-fn ymd(d: NaiveDate) -> String {
+pub(super) fn ymd(d: NaiveDate) -> String {
     d.format("%Y-%m-%d").to_string()
 }
 
-fn redirect_room(room_id: i64) -> Response {
+pub(super) fn redirect_room(room_id: i64) -> Response {
     Redirect::to(&format!("/rooms/{room_id}")).into_response()
 }
 
 /// Validation message and the form's status; other errors propagate.
-fn bad_request(e: AppError) -> AppResult<String> {
+pub(super) fn bad_request(e: AppError) -> AppResult<String> {
     match e {
         AppError::BadRequest(msg) => Ok(msg),
         other => Err(other),
