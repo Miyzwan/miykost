@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Pengaturan - MiyKost{% endblock %}
+{% block content %}
+<h1>Pengaturan</h1>
+
+<section class="card">
+  <h2>Kost</h2>
+  {% if ok_settings %}<p class="ok" role="status">Pengaturan disimpan</p>{% endif %}
+  {% if let Some(msg) = settings_error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
+  <p>Bulan mulai pencatatan:
+    {% if let Some(label) = start_label %}<strong>{{ label }}</strong>{% else %}<strong>Belum diatur</strong> - <a href="/setup">Atur sekarang</a>{% endif %}
+  </p>
+  <form method="post" action="/settings" class="stack">
+    <label>Nama kost
+      <input type="text" name="kost_name" value="{{ kost_name }}" required>
+    </label>
+    <label>Harga 1 orang
+      <input type="text" name="price_1" value="{{ price_1 }}" inputmode="numeric" required>
+    </label>
+    <label>Harga 2 orang
+      <input type="text" name="price_2" value="{{ price_2 }}" inputmode="numeric" required>
+    </label>
+    <label>Harga 3 orang
+      <input type="text" name="price_3" value="{{ price_3 }}" inputmode="numeric" required>
+    </label>
+    <p class="muted">Perubahan harga berlaku mulai tagihan berikutnya.</p>
+    <label>Tanggal batas bayar (1-28)
+      <input type="number" name="due_day" value="{{ due_day }}" min="1" max="28" inputmode="numeric" required>
+    </label>
+    <label>Template pesan WhatsApp
+      <textarea name="wa_template" rows="4" required>{{ wa_template }}</textarea>
+    </label>
+    <p class="muted">Isian yang bisa dipakai: {nama} {kamar} {bulan} {sisa} {batas}</p>
+    <button type="submit">Simpan</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Kategori pengeluaran</h2>
+  {% if ok_category %}<p class="ok" role="status">Kategori diperbarui</p>{% endif %}
+  {% if let Some(msg) = category_error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
+  {% for c in categories %}
+  <div class="list-row">
+    <span>{{ c.name }}{% if !c.active %} <span class="muted">(nonaktif)</span>{% endif %}</span>
+    <form method="post" action="/settings/categories/{{ c.id }}/toggle">
+      <button type="submit" class="secondary">{% if c.active %}Nonaktifkan{% else %}Aktifkan{% endif %}</button>
+    </form>
+  </div>
+  {% endfor %}
+  <form method="post" action="/settings/categories" class="stack">
+    <label>Kategori baru
+      <input type="text" name="name" value="{{ new_category }}" required>
+    </label>
+    <button type="submit">Tambah</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Ganti password</h2>
+  {% if ok_password %}<p class="ok" role="status">Password berhasil diganti</p>{% endif %}
+  {% if let Some(msg) = password_error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
+  <form method="post" action="/settings/password" class="stack">
+    <label>Password lama
+      <input type="password" name="current" autocomplete="current-password" required>
+    </label>
+    <label>Password baru
+      <input type="password" name="new" autocomplete="new-password" minlength="8" required>
+    </label>
+    <label>Ulangi password baru
+      <input type="password" name="confirm" autocomplete="new-password" minlength="8" required>
+    </label>
+    <button type="submit">Ganti password</button>
+  </form>
+</section>
+{% endblock %}

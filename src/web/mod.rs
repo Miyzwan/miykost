@@ -5,6 +5,7 @@ pub mod home;
 pub mod payments;
 pub mod reports;
 pub mod rooms;
+pub mod settings;
 pub mod setup;
 
 use crate::auth::LoginLimiter;
@@ -85,6 +86,13 @@ pub fn router(state: AppState) -> Router {
             get(expenses::edit_form).post(expenses::update),
         )
         .route("/expenses/{id}/delete", post(expenses::delete))
+        .route("/settings", get(settings::show).post(settings::save))
+        .route("/settings/categories", post(settings::add_category))
+        .route(
+            "/settings/categories/{id}/toggle",
+            post(settings::toggle_category),
+        )
+        .route("/settings/password", post(settings::change_password))
         .route("/reports", get(reports::report))
         .route("/reports.csv", get(reports::csv))
         .route("/logout", post(auth::logout))
