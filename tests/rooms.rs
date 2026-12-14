@@ -81,9 +81,13 @@ async fn payer_checkout_requires_new_payer() {
     let a = tid(&add(&mut conn, room, "A", day).await);
     let b = tid(&add(&mut conn, room, "B", day).await);
     let out = d(2026, 12, 5);
-    let err = rooms::check_out(&mut conn, a, out, None).await.unwrap_err();
+    let err = rooms::check_out(&mut conn, a, out, None, out)
+        .await
+        .unwrap_err();
     assert!(matches!(err, AppError::BadRequest(m) if m == "Pilih penanggung jawab baru"));
-    let r = rooms::check_out(&mut conn, a, out, Some(b)).await.unwrap();
+    let r = rooms::check_out(&mut conn, a, out, Some(b), out)
+        .await
+        .unwrap();
     assert!(matches!(r, CheckOut::OthersRemain));
     let p = rooms::payer(&mut conn, room, out).await.unwrap().unwrap();
     assert_eq!(p.id, b);
@@ -96,7 +100,9 @@ async fn last_checkout_empties_room() {
     let room = rooms::create_room(&mut conn, "1", "").await.unwrap();
     let a = tid(&add(&mut conn, room, "A", d(2026, 12, 1)).await);
     let out = d(2026, 12, 5);
-    let r = rooms::check_out(&mut conn, a, out, None).await.unwrap();
+    let r = rooms::check_out(&mut conn, a, out, None, out)
+        .await
+        .unwrap();
     assert!(matches!(r, CheckOut::RoomNowEmpty));
     assert!(
         rooms::occupants_on(&mut conn, room, out)
@@ -118,7 +124,9 @@ async fn occupants_on_boundaries() {
     add(&mut conn, room, "A", d(2026, 11, 1)).await;
     let b = tid(&add(&mut conn, room, "B", d(2026, 11, 1)).await);
     let day = d(2026, 12, 1);
-    rooms::check_out(&mut conn, b, day, None).await.unwrap();
+    rooms::check_out(&mut conn, b, day, None, day)
+        .await
+        .unwrap();
     add(&mut conn, room, "C", day).await;
     let occ = rooms::occupants_on(&mut conn, room, day).await.unwrap();
     let mut names: Vec<_> = occ.iter().map(|t| t.name.as_str()).collect();
@@ -158,4 +166,45 @@ async fn duplicate_room_and_deactivate_occupied() {
         .await
         .unwrap_err();
     assert!(matches!(err, AppError::BadRequest(_)));
+}
+
+#[tokio::test]
+async fn future_checkin_rejected() {
+    let (_app, pool) = common::test_app().await;
+    let mut conn = pool.acquire().await.unwrap();
+    let room = rooms::create_room(&mut conn, "1", "").await.unwrap();
+    let err = rooms::check_in(&mut conn, room, nt("A", d(2026, 12, 5)), d(2026, 12, 1))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, AppError::BadRequest(m) if m == "Tanggal masuk tidak boleh setelah hari ini")
+    );
+}
+
+#[tokio::test]
+async fn future_checkout_rejected() {
+    let (_app, pool) = common::test_app().await;
+    let mut conn = pool.acquire().await.unwrap();
+    let room = rooms::create_room(&mut conn, "1", "").await.unwrap();
+    let a = tid(&add(&mut conn, room, "A", d(2026, 12, 1)).await);
+    let err = rooms::check_out(&mut conn, a, d(2026, 12, 5), None, d(2026, 12, 2))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, AppError::BadRequest(m) if m == "Tanggal keluar tidak boleh setelah hari ini")
+    );
+}
+
+#[tokio::test]
+async fn backdated_checkin_respects_current_capacity() {
+    let (_app, pool) = common::test_app().await;
+    let mut conn = pool.acquire().await.unwrap();
+    let room = rooms::create_room(&mut conn, "1", "").await.unwrap();
+    for n in ["A", "B", "C"] {
+        add(&mut conn, room, n, d(2026, 12, 10)).await;
+    }
+    let err = rooms::check_in(&mut conn, room, nt("D", d(2026, 12, 1)), d(2026, 12, 14))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::BadRequest(m) if m == "Kamar sudah berisi 3 orang"));
 }

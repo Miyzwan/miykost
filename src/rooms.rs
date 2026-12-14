@@ -259,11 +259,12 @@ pub async fn payer(
         .find(|t| t.is_payer))
 }
 
+/// Multi-statement: callers must wrap this in a transaction.
 pub async fn check_in(
     conn: &mut SqliteConnection,
     room_id: i64,
     new: NewTenant,
-    _today: NaiveDate,
+    today: NaiveDate,
 ) -> AppResult<CheckIn> {
     let room = get_room(conn, room_id).await?;
     if !room.active {
@@ -273,14 +274,21 @@ pub async fn check_in(
     if name.is_empty() {
         return Err(AppError::BadRequest("Nama penghuni wajib diisi".into()));
     }
-    if occupants_on(conn, room_id, new.check_in).await?.len() >= MAX_OCCUPANTS {
-        return Err(AppError::BadRequest("Kamar sudah berisi 3 orang".into()));
+    if new.check_in > today {
+        return Err(AppError::BadRequest(
+            "Tanggal masuk tidak boleh setelah hari ini".into(),
+        ));
     }
     let active: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM tenants WHERE room_id = ?1 AND check_out IS NULL")
             .bind(room_id)
             .fetch_one(&mut *conn)
             .await?;
+    if active as usize >= MAX_OCCUPANTS
+        || occupants_on(conn, room_id, new.check_in).await?.len() >= MAX_OCCUPANTS
+    {
+        return Err(AppError::BadRequest("Kamar sudah berisi 3 orang".into()));
+    }
     let first = active == 0;
     let res = sqlx::query(
         "INSERT INTO tenants (room_id, name, phone, emergency_contact, check_in, is_payer)
@@ -328,6 +336,7 @@ pub async fn update_tenant(
     Ok(())
 }
 
+/// Multi-statement: callers must wrap this in a transaction.
 pub async fn set_payer(conn: &mut SqliteConnection, room_id: i64, tenant_id: i64) -> AppResult<()> {
     let t = get_tenant(conn, tenant_id).await?;
     if t.room_id != room_id {
@@ -347,13 +356,20 @@ pub async fn set_payer(conn: &mut SqliteConnection, room_id: i64, tenant_id: i64
     Ok(())
 }
 
+/// Multi-statement: callers must wrap this in a transaction.
 pub async fn check_out(
     conn: &mut SqliteConnection,
     tenant_id: i64,
     date: NaiveDate,
     new_payer: Option<i64>,
+    today: NaiveDate,
 ) -> AppResult<CheckOut> {
     let t = get_tenant(conn, tenant_id).await?;
+    if date > today {
+        return Err(AppError::BadRequest(
+            "Tanggal keluar tidak boleh setelah hari ini".into(),
+        ));
+    }
     if t.check_out.is_some() {
         return Err(AppError::BadRequest("Penghuni sudah keluar".into()));
     }
