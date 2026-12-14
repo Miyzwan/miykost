@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Backup harian MiyKost: snapshot DB -> gzip -> upload ke penyimpanan cloud -> hapus yang > 30 hari.
 set -euo pipefail
+# File backup berisi data penghuni: jangan bisa dibaca user lain.
+umask 077
 
 BACKUP_DIR=/var/backups/miykost
 DB_URL="sqlite:///var/lib/miykost/miykost.db?mode=rwc"

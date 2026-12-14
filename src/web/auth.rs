@@ -42,7 +42,7 @@ pub async fn login_form() -> AppResult<Response> {
     login_page(StatusCode::OK, None)
 }
 
-fn session_token(headers: &HeaderMap) -> Option<String> {
+pub(super) fn session_token(headers: &HeaderMap) -> Option<String> {
     headers
         .get_all(header::COOKIE)
         .iter()

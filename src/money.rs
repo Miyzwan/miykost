@@ -2,6 +2,9 @@ pub type Rupiah = i64;
 
 const INVALID: &str = "Jumlah tidak valid";
 
+/// Largest amount accepted from user input (Rp1.000.000.000).
+pub const MAX_INPUT: Rupiah = 1_000_000_000;
+
 /// Format as `Rp750.000`; negatives as `-Rp50.000`.
 pub fn format_rupiah(v: Rupiah) -> String {
     let digits = v.unsigned_abs().to_string();
@@ -17,7 +20,8 @@ pub fn format_rupiah(v: Rupiah) -> String {
 }
 
 /// Parse user input such as `750000`, `750.000`, `Rp 750.000`.
-/// Dots are accepted only as valid thousands grouping.
+/// Dots are accepted only as valid thousands grouping. Amounts above
+/// [`MAX_INPUT`] are rejected.
 pub fn parse_rupiah(s: &str) -> Result<Rupiah, String> {
     let t = s.trim();
     let t = t
@@ -48,5 +52,9 @@ pub fn parse_rupiah(s: &str) -> Result<Rupiah, String> {
         }
         t.to_string()
     };
-    digits.parse::<Rupiah>().map_err(|_| INVALID.to_string())
+    digits
+        .parse::<Rupiah>()
+        .ok()
+        .filter(|v| *v <= MAX_INPUT)
+        .ok_or_else(|| INVALID.to_string())
 }

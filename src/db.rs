@@ -1,6 +1,7 @@
 use anyhow::Context;
+use sqlx::Connection;
 use sqlx::SqlitePool;
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqliteJournalMode, SqlitePoolOptions};
 use std::path::Path;
 use std::str::FromStr;
 
@@ -22,19 +23,44 @@ pub async fn connect(url: &str) -> anyhow::Result<SqlitePool> {
     Ok(pool)
 }
 
-/// Write a consistent snapshot of the database to `dest` (`VACUUM INTO`).
-/// Refuses to overwrite an existing file.
-pub async fn backup(pool: &SqlitePool, dest: &Path) -> anyhow::Result<()> {
+fn dest_str(dest: &Path) -> anyhow::Result<&str> {
     if dest.exists() {
         anyhow::bail!("File tujuan sudah ada: {}", dest.display());
     }
-    let dest_str = dest
-        .to_str()
-        .ok_or_else(|| anyhow::anyhow!("Path tujuan bukan UTF-8"))?;
+    dest.to_str()
+        .ok_or_else(|| anyhow::anyhow!("Path tujuan bukan UTF-8"))
+}
+
+/// Write a consistent snapshot of the database to `dest` (`VACUUM INTO`).
+/// Refuses to overwrite an existing file.
+pub async fn backup(pool: &SqlitePool, dest: &Path) -> anyhow::Result<()> {
+    let dest_str = dest_str(dest)?;
     sqlx::query("VACUUM INTO ?")
         .bind(dest_str)
         .execute(pool)
         .await
         .with_context(|| format!("Gagal membuat backup ke {}", dest.display()))?;
+    Ok(())
+}
+
+/// Backup CLI: snapshot the existing database at `url` to `dest`. Never
+/// creates the source (a wrong path must not yield an empty "backup") and
+/// does not run migrations on it.
+pub async fn backup_database(url: &str, dest: &Path) -> anyhow::Result<()> {
+    let options = SqliteConnectOptions::from_str(url)
+        .with_context(|| format!("invalid database url {url:?}"))?
+        .create_if_missing(false);
+    let source = options.get_filename();
+    if url.contains(":memory:") || !source.exists() {
+        anyhow::bail!("Database tidak ditemukan: {}", source.display());
+    }
+    let dest_str = dest_str(dest)?;
+    let mut conn = SqliteConnection::connect_with(&options).await?;
+    sqlx::query("VACUUM INTO ?")
+        .bind(dest_str)
+        .execute(&mut conn)
+        .await
+        .with_context(|| format!("Gagal membuat backup ke {}", dest.display()))?;
+    conn.close().await?;
     Ok(())
 }

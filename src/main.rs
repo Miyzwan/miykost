@@ -11,24 +11,26 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let cfg = Config::from_env()?;
-    let pool = db::connect(&cfg.database_url).await?;
 
     let mut args = std::env::args().skip(1);
-    match args.next().as_deref() {
+    let cmd = args.next();
+    if cmd.as_deref() == Some("backup") {
+        let dest = args
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("usage: miykost backup <dest_path>"))?;
+        // Opens the existing file only: never creates or migrates it.
+        db::backup_database(&cfg.database_url, std::path::Path::new(&dest)).await?;
+        println!("backup written to {dest}");
+        return Ok(());
+    }
+    let pool = db::connect(&cfg.database_url).await?;
+    match cmd.as_deref() {
         None | Some("serve") => {}
         Some("create-user") => {
             let username = args
                 .next()
                 .ok_or_else(|| anyhow::anyhow!("usage: miykost create-user <username>"))?;
             return create_user(&pool, &username).await;
-        }
-        Some("backup") => {
-            let dest = args
-                .next()
-                .ok_or_else(|| anyhow::anyhow!("usage: miykost backup <dest_path>"))?;
-            db::backup(&pool, std::path::Path::new(&dest)).await?;
-            println!("backup written to {dest}");
-            return Ok(());
         }
         Some(other) => {
             anyhow::bail!(

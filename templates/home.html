@@ -7,7 +7,7 @@
   <div class="tile"><span class="muted">Diterima</span><strong>{{ received }}</strong></div>
   <div class="tile"><span class="muted">Sisa</span><strong>{{ outstanding }}</strong></div>
   <div class="tile"><span class="muted">Pengeluaran</span><strong>{{ expenses }}</strong></div>
-  <div class="tile"><span class="muted">Selisih</span><strong>{{ net }}</strong></div>
+  <div class="tile"><span class="muted">Selisih (kas)</span><strong>{{ net }}</strong></div>
 </div>
 <p class="muted">Lunas {{ count_paid }} &middot; Belum {{ count_unpaid }} &middot; Telat {{ count_late }}</p>
 {% for row in rows %}{% include "_room_row.html" %}{% endfor %}

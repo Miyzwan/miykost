@@ -1,8 +1,9 @@
 <div class="card room-row" id="room-{{ row.room_id }}">
   <div class="row-head">
-    <div><strong>{{ row.name }}</strong> <span class="muted">{{ row.payer }}</span></div>
+    <div><a href="/rooms/{{ row.room_id }}"><strong>{{ row.name }}</strong></a> <span class="muted">{{ row.payer }}</span></div>
     <span class="badge {{ row.badge_class }}">{{ row.badge }}</span>
   </div>
+  {% if let Some(msg) = row.error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
   <div class="row-money muted">
     Bulan ini: {{ row.amount }}
     {% if row.outstanding > 0 %} &middot; Sisa: <strong>{{ row.outstanding_text }}</strong>{% endif %}

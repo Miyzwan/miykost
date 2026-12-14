@@ -49,6 +49,8 @@ dalam biner, jadi tidak ada folder `static` yang perlu disalin.
 sudo useradd --system --home /var/lib/miykost --shell /usr/sbin/nologin miykost
 sudo mkdir -p /var/lib/miykost /var/backups/miykost
 sudo chown miykost:miykost /var/lib/miykost /var/backups/miykost
+# Data penghuni & keuangan: hanya bisa dibaca user miykost.
+sudo chmod 700 /var/lib/miykost /var/backups/miykost
 
 # 2. Biner dan skrip backup
 sudo install -m 755 target/release/miykost /usr/local/bin/miykost

@@ -10,7 +10,7 @@ use askama::Template;
 use axum::{
     Extension, Form,
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Redirect, Response},
 };
 use serde::Deserialize;
@@ -229,7 +229,12 @@ pub struct PasswordForm {
     confirm: String,
 }
 
-async fn do_change_password(state: &AppState, user_id: i64, f: PasswordForm) -> AppResult<()> {
+async fn do_change_password(
+    state: &AppState,
+    user_id: i64,
+    current_token: &str,
+    f: PasswordForm,
+) -> AppResult<()> {
     if f.new != f.confirm {
         return Err(AppError::BadRequest(
             "Konfirmasi password tidak sama".into(),
@@ -269,6 +274,12 @@ async fn do_change_password(state: &AppState, user_id: i64, f: PasswordForm) -> 
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
+    // Log out every other device; this one stays signed in.
+    sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token != ?")
+        .bind(user_id)
+        .bind(current_token)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(())
 }
@@ -276,9 +287,12 @@ async fn do_change_password(state: &AppState, user_id: i64, f: PasswordForm) -> 
 pub async fn change_password(
     State(state): State<AppState>,
     Extension(CurrentUser(user_id)): Extension<CurrentUser>,
+    headers: HeaderMap,
     Form(form): Form<PasswordForm>,
 ) -> AppResult<Response> {
-    match do_change_password(&state, user_id, form).await {
+    // require_login guarantees the cookie is present.
+    let token = super::auth::session_token(&headers).unwrap_or_default();
+    match do_change_password(&state, user_id, &token, form).await {
         Ok(()) => Ok(Redirect::to("/settings?ok=password").into_response()),
         Err(e) => {
             let msg = bad_request(e)?;

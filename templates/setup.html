@@ -10,9 +10,9 @@
 </div>
 <form method="post" action="/setup" class="stack">
   <label>Bulan mulai pencatatan
-    <input type="month" name="start_period" value="{{ default_period }}" required>
+    <input type="month" name="start_period" value="{{ default_period }}" min="{{ min_period }}" max="{{ max_period }}" required>
   </label>
-  <p class="muted">Tagihan dibuat otomatis mulai bulan ini.</p>
+  <p class="muted">Tagihan dibuat otomatis mulai bulan ini. Akan dibuat {{ bill_count }} tagihan untuk bulan ini (bulan sebelumnya menambah tagihan per bulan).</p>
   <button type="submit">Mulai</button>
 </form>
 {% endblock %}

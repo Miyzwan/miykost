@@ -28,6 +28,8 @@ pub struct RoomRow {
     wa_link: Option<String>,
     /// 0 late, 1 unpaid/partial, 2 paid, 3 vacant.
     group: u8,
+    /// Inline message after a failed "Lunas" action.
+    error: Option<String>,
 }
 
 #[derive(Template)]
@@ -122,19 +124,29 @@ async fn build_row(
         badge_class,
         wa_link,
         group,
+        error: None,
     })
 }
 
 pub async fn home(State(state): State<AppState>) -> AppResult<Response> {
     let today = today_wib();
     let this = Period::of(today);
-    let mut tx = state.pool.begin().await?;
-    let s = settings::load(&mut tx).await?;
+    let mut conn = state.pool.acquire().await?;
+    let s = settings::load(&mut conn).await?;
     if s.start_period.is_none() {
         return Ok(Redirect::to("/setup").into_response());
     }
-    billing::ensure_bills(&mut tx, today).await?;
-    tx.commit().await?;
+    drop(conn);
+    match state.pool.begin_with("BEGIN IMMEDIATE").await {
+        Ok(mut tx) => {
+            billing::ensure_bills(&mut tx, today).await?;
+            tx.commit().await?;
+        }
+        // Someone else is writing (possibly the scheduler doing this same
+        // work): show the page now, bills are generated on the next visit.
+        Err(e) if is_busy(&e) => tracing::warn!("skipping bill generation, database busy: {e}"),
+        Err(e) => return Err(e.into()),
+    }
 
     let mut conn = state.pool.acquire().await?;
     let month_bills = ledger::bills_for_period(&mut conn, this).await?;
@@ -173,6 +185,7 @@ pub async fn home(State(state): State<AppState>) -> AppResult<Response> {
 
 #[derive(Deserialize)]
 pub struct PayForm {
+    #[serde(default)]
     method: String,
 }
 
@@ -186,14 +199,46 @@ async fn row_response(
     conn: &mut SqliteConnection,
     room_id: i64,
     htmx: bool,
+    error: Option<String>,
 ) -> AppResult<Response> {
     if !htmx {
-        return Ok(Redirect::to("/").into_response());
+        return match error {
+            Some(msg) => Err(AppError::BadRequest(msg)),
+            None => Ok(Redirect::to("/").into_response()),
+        };
     }
     let room = rooms::get_room(conn, room_id).await?;
     let s = settings::load(conn).await?;
-    let row = build_row(conn, &room, today_wib(), &s).await?;
+    let mut row = build_row(conn, &room, today_wib(), &s).await?;
+    row.error = error;
+    // 200 even on error so htmx swaps the row and shows the message.
     Ok(render(&RoomRowTemplate { row })?.into_response())
+}
+
+async fn do_pay_all(
+    state: &AppState,
+    room_id: i64,
+    method: &str,
+    htmx: bool,
+) -> AppResult<Response> {
+    let method = Method::parse(method)
+        .ok_or_else(|| AppError::BadRequest("Metode pembayaran tidak valid".into()))?;
+    let today = today_wib();
+
+    let mut tx = match state.pool.begin_with("BEGIN IMMEDIATE").await {
+        Ok(tx) => tx,
+        // Another writer holds the database: it is most likely this same payment.
+        Err(e) if is_busy(&e) => {
+            let mut conn = state.pool.acquire().await?;
+            return row_response(&mut conn, room_id, htmx, None).await;
+        }
+        Err(e) => return Err(e.into()),
+    };
+    rooms::get_room(&mut tx, room_id).await?;
+    ledger::pay_all(&mut tx, room_id, today, method).await?;
+    let res = row_response(&mut tx, room_id, htmx, None).await?;
+    tx.commit().await?;
+    Ok(res)
 }
 
 pub async fn pay_all(
@@ -202,23 +247,13 @@ pub async fn pay_all(
     headers: HeaderMap,
     Form(form): Form<PayForm>,
 ) -> AppResult<Response> {
-    let method = Method::parse(&form.method)
-        .ok_or_else(|| AppError::BadRequest("Metode pembayaran tidak valid".into()))?;
     let htmx = headers.contains_key("hx-request");
-    let today = today_wib();
-
-    let mut tx = match state.pool.begin_with("BEGIN IMMEDIATE").await {
-        Ok(tx) => tx,
-        // Another writer holds the database: it is most likely this same payment.
-        Err(e) if is_busy(&e) => {
+    match do_pay_all(&state, room_id, &form.method, htmx).await {
+        Ok(res) => Ok(res),
+        Err(AppError::BadRequest(msg)) => {
             let mut conn = state.pool.acquire().await?;
-            return row_response(&mut conn, room_id, htmx).await;
+            row_response(&mut conn, room_id, htmx, Some(msg)).await
         }
-        Err(e) => return Err(e.into()),
-    };
-    rooms::get_room(&mut tx, room_id).await?;
-    ledger::pay_all(&mut tx, room_id, today, method).await?;
-    let res = row_response(&mut tx, room_id, htmx).await?;
-    tx.commit().await?;
-    Ok(res)
+        Err(e) => Err(e),
+    }
 }

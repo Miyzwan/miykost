@@ -245,7 +245,7 @@ async fn reports_page_csv_and_bad_period() {
     assert!(html.contains("Rp750.000"));
     assert!(html.contains("Rp300.000"));
     assert!(html.contains("Selisih"));
-    assert!(html.contains("Uang muka dipegang"));
+    assert!(html.contains("Uang muka dipegang (saat ini)"));
     assert!(html.contains("period=2026-11") && html.contains("period=2027-01"));
 
     let res = get(&app, &cookie, "/reports?period=2026-13").await;

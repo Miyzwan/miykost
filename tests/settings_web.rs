@@ -260,3 +260,38 @@ async fn password_change_flow() {
     assert_eq!(login("rahasia123").await, StatusCode::OK);
     assert_eq!(login("barubaru123").await, StatusCode::SEE_OTHER);
 }
+
+#[tokio::test]
+async fn password_change_logs_out_other_sessions() {
+    let (app, pool) = common::test_app().await;
+    let mine = common::login(&app, &pool).await;
+    let res = app
+        .clone()
+        .oneshot(
+            Request::post("/login")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from("username=owner&password=rahasia123"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let other = common::cookie_header(&res);
+    assert_ne!(mine, other);
+    assert_eq!(
+        get(&app, &other, "/settings").await.status(),
+        StatusCode::OK
+    );
+
+    let res = post(
+        &app,
+        &mine,
+        "/settings/password",
+        "current=rahasia123&new=barubaru123&confirm=barubaru123",
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert_eq!(get(&app, &mine, "/settings").await.status(), StatusCode::OK);
+    let res = get(&app, &other, "/settings").await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert_eq!(location(&res), "/login");
+}

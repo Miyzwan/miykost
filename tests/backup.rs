@@ -52,3 +52,44 @@ async fn backup_produces_readable_copy() {
     cleanup(&dest);
     cleanup(&src);
 }
+
+#[tokio::test]
+async fn backup_refuses_missing_database() {
+    let missing = unique_path("missing");
+    let dest = unique_path("dest");
+    let url = format!("sqlite://{}?mode=rwc", missing.display());
+    let err = db::backup_database(&url, &dest).await.unwrap_err();
+    assert!(
+        err.to_string().contains("Database tidak ditemukan"),
+        "{err}"
+    );
+    assert!(!missing.exists(), "must not create an empty database");
+    assert!(!dest.exists());
+}
+
+#[tokio::test]
+async fn backup_database_copies_existing_file() {
+    let src = unique_path("src2");
+    let url = format!("sqlite://{}?mode=rwc", src.display());
+    let pool = db::connect(&url).await.unwrap();
+    sqlx::query("INSERT INTO rooms (name) VALUES ('A1')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+
+    let dest = unique_path("copy2");
+    db::backup_database(&url, &dest).await.expect("backup");
+    let copy = db::connect(&format!("sqlite://{}?mode=rw", dest.display()))
+        .await
+        .unwrap();
+    let n: i64 = sqlx::query("SELECT COUNT(*) FROM rooms")
+        .fetch_one(&copy)
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(n, 1);
+    copy.close().await;
+    cleanup(&dest);
+    cleanup(&src);
+}

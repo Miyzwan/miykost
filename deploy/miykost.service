@@ -12,6 +12,8 @@ Environment=BIND=127.0.0.1:3000
 Environment=COOKIE_SECURE=true
 Restart=always
 RestartSec=3
+# File DB (dan -wal/-shm) hanya bisa dibaca user miykost.
+UMask=0077
 
 # Hardening dasar
 NoNewPrivileges=true

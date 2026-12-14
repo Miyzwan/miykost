@@ -82,3 +82,15 @@ fn period_basics() {
     assert_eq!(Period::parse("2026-00"), None);
     assert_eq!(Period::parse("garbage"), None);
 }
+
+#[test]
+fn rejects_absurdly_large_rupiah() {
+    assert_eq!(parse_rupiah("1.000.000.000"), Ok(1_000_000_000));
+    for s in ["1000000001", "1.000.000.001", "99999999999999999999"] {
+        assert_eq!(
+            parse_rupiah(s),
+            Err("Jumlah tidak valid".to_string()),
+            "{s}"
+        );
+    }
+}

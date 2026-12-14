@@ -152,8 +152,12 @@ async fn pay_all_twice_one_payment() {
 
     let res = post(&app, &cookie, "/rooms/9999/pay-all", "method=cash").await;
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    // Invalid method: the row comes back with an inline error (200 so htmx swaps it).
     let res = post(&app, &cookie, &uri, "method=gopay").await;
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(res.status(), StatusCode::OK);
+    let html = body(res).await;
+    assert!(html.contains("Metode pembayaran tidak valid"), "{html}");
+    assert!(html.contains(&format!("id=\"room-{room}\"")), "{html}");
 }
 
 #[tokio::test]
@@ -166,4 +170,128 @@ async fn arrears_in_sisa() {
     room_with_tenant(&pool, "01", "Andi", "081234567890").await;
     let html = body(get(&app, &cookie, "/").await).await;
     assert!(html.contains("Rp1.500.000"), "{html}");
+}
+
+fn months_back(p: Period, n: usize) -> Period {
+    (0..n).fold(p, |p, _| p.prev())
+}
+
+#[tokio::test]
+async fn setup_start_month_is_bounded_and_previews_bill_count() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    let now = Period::of(today_wib());
+    room_with_tenant(&pool, "01", "Andi", "081234567890").await;
+    room_with_tenant(&pool, "02", "Budi", "081234567891").await;
+
+    let html = body(get(&app, &cookie, "/setup").await).await;
+    assert!(html.contains("Akan dibuat 2 tagihan"), "{html}");
+
+    let expected = format!(
+        "Bulan mulai harus antara {} dan {}",
+        months_back(now, 2).label(),
+        now.label()
+    );
+    for bad in [
+        "0001-01".to_string(),
+        now.next().to_string(),
+        months_back(now, 3).to_string(),
+    ] {
+        let res = post(&app, &cookie, "/setup", &format!("start_period={bad}")).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{bad}");
+        let html = body(res).await;
+        assert!(html.contains(&expected), "{bad}: {html}");
+        assert!(html.contains("name=\"start_period\""), "re-rendered form");
+    }
+    // Malformed input also re-renders the form.
+    let res = post(&app, &cookie, "/setup", "start_period=bogus").await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(body(res).await.contains("Bulan mulai tidak valid"));
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bills")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+
+    let res = post(
+        &app,
+        &cookie,
+        "/setup",
+        &format!("start_period={}", months_back(now, 2)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bills")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 6, "3 months x 2 rooms");
+}
+
+#[tokio::test]
+async fn home_labels_and_room_links() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    set_start(&pool, Period::of(today_wib()), 10).await;
+    let room = room_with_tenant(&pool, "01", "Andi", "081234567890").await;
+    let html = body(get(&app, &cookie, "/").await).await;
+    assert!(html.contains("Selisih (kas)"), "{html}");
+    assert!(html.contains(&format!("href=\"/rooms/{room}\"")), "{html}");
+}
+
+/// A write committed by another connection while GET / waits must not make
+/// bill generation fail (deferred transactions hit SQLITE_BUSY_SNAPSHOT).
+#[tokio::test]
+async fn home_bill_generation_waits_for_other_writer() {
+    use miykost::{AppState, auth::LoginLimiter, build_app, db};
+    let path = std::env::temp_dir().join(format!(
+        "miykost-test-busy-{}-{}.db",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let pool = db::connect(&format!("sqlite://{}?mode=rwc", path.display()))
+        .await
+        .unwrap();
+    let app = build_app(AppState {
+        pool: pool.clone(),
+        cookie_secure: false,
+        login_limiter: std::sync::Arc::new(LoginLimiter::default()),
+    });
+    let cookie = common::login(&app, &pool).await;
+    set_start(&pool, Period::of(today_wib()), 10).await;
+    room_with_tenant(&pool, "01", "Andi", "081234567890").await;
+
+    // Another writer holds the write lock and commits a change mid-request.
+    let mut other = pool.acquire().await.unwrap();
+    sqlx::query("BEGIN IMMEDIATE")
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO rooms (name) VALUES ('02')")
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    let req = {
+        let app = app.clone();
+        let cookie = cookie.clone();
+        tokio::spawn(async move { get(&app, &cookie, "/").await })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    sqlx::query("COMMIT").execute(&mut *other).await.unwrap();
+    drop(other);
+
+    let res = req.await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bills")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    pool.close().await;
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
 }
