@@ -9,9 +9,9 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
-        let database_url =
-            std::env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite://miykost.db".to_string());
-        let bind_addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".to_string());
+        let database_url = std::env::var("DATABASE_URL")
+            .unwrap_or_else(|_| "sqlite://miykost.db?mode=rwc".to_string());
+        let bind_addr = std::env::var("BIND").unwrap_or_else(|_| "127.0.0.1:3000".to_string());
         let cookie_secure = match std::env::var("COOKIE_SECURE") {
             Ok(v) => v
                 .parse::<bool>()
