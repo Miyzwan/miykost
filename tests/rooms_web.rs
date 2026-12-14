@@ -294,6 +294,11 @@ async fn room_detail_shows_paid_through_and_unknown_is_404() {
         q.label()
     };
     assert!(html.contains(&format!("Sudah dibayar sampai {expected}")));
+    assert!(html.contains("Sisa tagihan"));
+    assert!(
+        !html.contains("balance danger-text"),
+        "fully paid room is not red"
+    );
     assert!(html.contains("Catat pembayaran"));
     assert!(html.contains("Budi"));
 
@@ -784,4 +789,23 @@ async fn add_bill_creates_restores_and_validates() {
 fn prev_of(p: Period) -> Period {
     use chrono::Duration;
     Period::of(p.first_day() - Duration::days(1))
+}
+
+#[tokio::test]
+async fn room_detail_shows_unpaid_amount_at_top() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    let room = new_room(&pool, "B2").await;
+    tenant(&pool, room, "Sari").await;
+    let this = Period::of(today_wib());
+    bill_now(&pool, room, this.prev(), 800000).await;
+    bill_now(&pool, room, this, 800000).await;
+    pay(&pool, room, 300000).await;
+
+    let html = body(get(&app, &cookie, &format!("/rooms/{room}")).await).await;
+    assert!(html.contains("Sisa tagihan"), "{html}");
+    assert!(
+        html.contains("balance danger-text\">Rp1.300.000<"),
+        "{html}"
+    );
 }

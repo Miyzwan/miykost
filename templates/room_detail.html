@@ -5,15 +5,23 @@
 <h1>{{ room.name }}{% if !room.active %} <span class="badge badge-plain">nonaktif</span>{% endif %}</h1>
 {% if let Some(msg) = error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
 <div class="card">
-  <span class="muted">Saldo</span>
-  <span class="balance">{{ balance }}</span>
+  <div class="money-pair">
+    <div>
+      <span class="muted">Sisa tagihan</span>
+      <span class="balance{% if has_outstanding %} danger-text{% endif %}">{{ outstanding }}</span>
+    </div>
+    <div>
+      <span class="muted">Saldo</span>
+      <span class="balance">{{ balance }}</span>
+    </div>
+  </div>
   {% if let Some(label) = paid_through %}<p class="muted">Sudah dibayar sampai {{ label }}</p>{% endif %}
   <div class="actions">
     <a class="btn" href="/rooms/{{ room.id }}/payments/new">Catat pembayaran</a>
     {% if can_check_in %}<a class="btn secondary" href="/rooms/{{ room.id }}/tenants/new">Penghuni masuk</a>{% endif %}
   </div>
   {% if show_writeoff %}
-  <div class="kv mt"><span>Tunggakan kamar kosong</span><strong class="danger-text">{{ outstanding }}</strong></div>
+  <p class="note mt">Kamar kosong tapi masih ada sisa tagihan.</p>
   <form method="post" action="/rooms/{{ room.id }}/writeoff" class="stack" onsubmit="return confirm('Hapuskan tunggakan kamar ini?')">
     <button type="submit" class="secondary">Hapuskan tunggakan</button>
   </form>

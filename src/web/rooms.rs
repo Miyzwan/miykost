@@ -188,6 +188,8 @@ pub(super) struct RoomDetailTemplate {
     /// Room is empty and still holds saldo: offer refund / forfeit.
     show_settle: bool,
     outstanding: String,
+    /// Any unpaid amount on the room's open bills (shown in red).
+    has_outstanding: bool,
     occupants: Vec<OccupantView>,
     bills: Vec<BillView>,
     payments: Vec<PaymentView>,
@@ -272,6 +274,7 @@ pub(super) async fn detail_page(
         show_writeoff: occ.is_empty() && outstanding > 0,
         show_settle: occ.is_empty() && balance > 0,
         outstanding: format_rupiah(outstanding),
+        has_outstanding: outstanding > 0,
         room: RoomView {
             id: room.id,
             name: room.name,

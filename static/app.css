@@ -280,6 +280,9 @@ td.date { white-space: nowrap; font-variant-numeric: tabular-nums; }
 form.inline { display: inline; }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
 .kv strong { font-variant-numeric: tabular-nums; }
+.money-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.money-pair > div { min-width: 0; }
+.money-pair .balance { font-size: clamp(1.15rem, 5.5vw, 1.6rem); white-space: nowrap; }
 .balance { font-size: 1.6rem; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; display: block; line-height: 1.2; }
 .period-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px; margin-bottom: 12px; box-shadow: var(--shadow); }
 .period-nav a { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: var(--radius-sm); color: var(--fg); }
