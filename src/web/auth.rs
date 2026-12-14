@@ -80,7 +80,10 @@ pub async fn login(
     Form(form): Form<LoginForm>,
 ) -> AppResult<Response> {
     let username = form.username.trim().to_string();
-    if !state.login_limiter.check(&username) {
+    if username.chars().count() > auth::MAX_USERNAME_LEN {
+        return login_page(StatusCode::OK, Some("Username atau password salah"));
+    }
+    if !state.login_limiter.try_acquire(&username) {
         return login_page(
             StatusCode::TOO_MANY_REQUESTS,
             Some("Terlalu banyak percobaan. Coba lagi dalam 15 menit."),
@@ -95,6 +98,7 @@ pub async fn login(
     let password = form.password;
     let user_id = match row {
         Some((id, hash)) => {
+            let _permit = state.login_limiter.verify_permit().await;
             let ok = tokio::task::spawn_blocking(move || auth::verify_password(&password, &hash))
                 .await
                 .map_err(|e| AppError::Internal(e.into()))?;
@@ -103,7 +107,6 @@ pub async fn login(
         None => None,
     };
     let Some(user_id) = user_id else {
-        state.login_limiter.fail(&username);
         return login_page(StatusCode::OK, Some("Username atau password salah"));
     };
     state.login_limiter.reset(&username);

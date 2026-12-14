@@ -53,10 +53,25 @@ pub async fn create_user(
     Ok(id)
 }
 
-/// In-memory login throttle: at most 5 failures per username per 15 minutes.
-#[derive(Debug, Default)]
+const MAX_TRACKED_KEYS: usize = 1000;
+const MAX_CONCURRENT_VERIFY: usize = 4;
+pub const MAX_USERNAME_LEN: usize = 64;
+
+/// In-memory login throttle: at most 5 attempts per username per 15 minutes
+/// (reset on successful login), plus a cap on concurrent Argon2 verifications.
+#[derive(Debug)]
 pub struct LoginLimiter {
-    failures: Mutex<HashMap<String, Vec<Instant>>>,
+    attempts: Mutex<HashMap<String, Vec<Instant>>>,
+    verify_permits: tokio::sync::Semaphore,
+}
+
+impl Default for LoginLimiter {
+    fn default() -> Self {
+        Self {
+            attempts: Mutex::new(HashMap::new()),
+            verify_permits: tokio::sync::Semaphore::new(MAX_CONCURRENT_VERIFY),
+        }
+    }
 }
 
 impl LoginLimiter {
@@ -64,33 +79,48 @@ impl LoginLimiter {
         username.trim().to_lowercase()
     }
 
-    /// `false` when the username has too many recent failures.
-    pub fn check(&self, username: &str) -> bool {
-        let mut map = self.failures.lock().unwrap_or_else(|e| e.into_inner());
-        let key = Self::key(username);
-        match map.get_mut(&key) {
-            Some(v) => {
+    /// Atomically count an attempt; `false` (and nothing recorded) when the
+    /// username already has 5 attempts in the window.
+    pub fn try_acquire(&self, username: &str) -> bool {
+        let mut map = self.attempts.lock().unwrap_or_else(|e| e.into_inner());
+        if map.len() > MAX_TRACKED_KEYS {
+            map.retain(|_, v| {
                 v.retain(|t| t.elapsed() < WINDOW);
-                if v.is_empty() {
-                    map.remove(&key);
-                    true
-                } else {
-                    v.len() < MAX_FAILURES
-                }
-            }
-            None => true,
+                !v.is_empty()
+            });
         }
-    }
-
-    pub fn fail(&self, username: &str) {
-        let mut map = self.failures.lock().unwrap_or_else(|e| e.into_inner());
-        map.entry(Self::key(username))
-            .or_default()
-            .push(Instant::now());
+        let v = map.entry(Self::key(username)).or_default();
+        v.retain(|t| t.elapsed() < WINDOW);
+        if v.len() >= MAX_FAILURES {
+            return false;
+        }
+        v.push(Instant::now());
+        true
     }
 
     pub fn reset(&self, username: &str) {
-        let mut map = self.failures.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = self.attempts.lock().unwrap_or_else(|e| e.into_inner());
         map.remove(&Self::key(username));
+    }
+
+    /// Wait for a slot to run a password verification.
+    pub async fn verify_permit(&self) -> tokio::sync::SemaphorePermit<'_> {
+        self.verify_permits
+            .acquire()
+            .await
+            .expect("semaphore never closed")
+    }
+
+    #[doc(hidden)]
+    pub fn len(&self) -> usize {
+        self.attempts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len()
+    }
+
+    #[doc(hidden)]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 }

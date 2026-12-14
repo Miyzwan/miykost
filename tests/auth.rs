@@ -228,3 +228,77 @@ async fn static_and_healthz_are_public() {
     .await;
     assert_eq!(res.status(), 200);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_wrong_logins_are_throttled() {
+    let (app, pool) = common::test_app().await;
+    let mut conn = pool.acquire().await.unwrap();
+    auth::create_user(&mut conn, "owner", "rahasia123")
+        .await
+        .unwrap();
+    drop(conn);
+    let mut set = tokio::task::JoinSet::new();
+    for _ in 0..10 {
+        let app = app.clone();
+        set.spawn(async move { send(&app, login_req("owner", "salahsalah")).await.status() });
+    }
+    let mut blocked = 0;
+    while let Some(st) = set.join_next().await {
+        if st.unwrap() == 429 {
+            blocked += 1;
+        }
+    }
+    assert!(
+        10 - blocked <= 5,
+        "only 5 may reach verification, blocked={blocked}"
+    );
+    let res = send(&app, login_req("owner", "rahasia123")).await;
+    assert!(text(res).await.contains("Terlalu banyak percobaan"));
+}
+
+#[tokio::test]
+async fn oversized_username_rejected_without_tracking() {
+    let pool = miykost::db::connect("sqlite::memory:").await.unwrap();
+    let limiter = std::sync::Arc::new(auth::LoginLimiter::default());
+    let app = miykost::build_app(miykost::AppState {
+        pool,
+        cookie_secure: false,
+        login_limiter: limiter.clone(),
+    });
+    let long = "a".repeat(200);
+    let res = send(&app, login_req(&long, "whatever1")).await;
+    assert_eq!(res.status(), 200);
+    assert!(text(res).await.contains("Username atau password salah"));
+    assert!(limiter.is_empty());
+}
+
+#[tokio::test]
+async fn post_without_origin_is_allowed() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    let res = send(
+        &app,
+        Request::post("/logout")
+            .header("cookie", &cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(res.status(), 303);
+}
+
+#[tokio::test]
+async fn origin_null_is_forbidden() {
+    let (app, _pool) = common::test_app().await;
+    let res = send(
+        &app,
+        Request::post("/login")
+            .header("host", "localhost:3000")
+            .header("origin", "null")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::from("username=a&password=b"))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(res.status(), 403);
+}
