@@ -1,0 +1,11 @@
+pub mod auth;
+pub mod config;
+pub mod db;
+pub mod error;
+pub mod web;
+
+pub use web::AppState;
+
+pub fn build_app(state: AppState) -> axum::Router {
+    web::router(state)
+}
