@@ -1,4 +1,4 @@
-use miykost::{AppState, auth::LoginLimiter, build_app, config::Config, db};
+use miykost::{AppState, auth::LoginLimiter, billing, build_app, config::Config, db};
 use std::sync::Arc;
 
 #[tokio::main]
@@ -12,6 +12,7 @@ async fn main() -> anyhow::Result<()> {
 
     let cfg = Config::from_env()?;
     let pool = db::connect(&cfg.database_url).await?;
+    billing::spawn_scheduler(pool.clone());
     let state = AppState {
         pool,
         cookie_secure: cfg.cookie_secure,
