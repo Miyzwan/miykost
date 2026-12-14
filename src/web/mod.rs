@@ -1,5 +1,13 @@
+pub mod auth;
+
 use crate::auth::LoginLimiter;
-use axum::{Router, routing::get};
+use crate::error::{AppError, AppResult};
+use askama::Template;
+use axum::{
+    Router, middleware,
+    response::Html,
+    routing::{get, post},
+};
 use sqlx::SqlitePool;
 use std::sync::Arc;
 use tower_http::{services::ServeDir, trace::TraceLayer};
@@ -11,14 +19,42 @@ pub struct AppState {
     pub login_limiter: Arc<LoginLimiter>,
 }
 
+/// Render an Askama template into an HTML response.
+pub fn render(t: &impl Template) -> AppResult<Html<String>> {
+    t.render()
+        .map(Html)
+        .map_err(|e| AppError::Internal(e.into()))
+}
+
 async fn healthz() -> &'static str {
     "ok"
 }
 
+// Placeholder until the dashboard lands.
+async fn home() -> &'static str {
+    "MiyKost"
+}
+
 pub fn router(state: AppState) -> Router {
-    Router::new()
+    let public = Router::new()
         .route("/healthz", get(healthz))
-        .nest_service("/static", ServeDir::new("static"))
+        .route("/login", get(auth::login_form).post(auth::login))
+        .nest_service("/static", ServeDir::new("static"));
+
+    // Every route that needs a logged-in user goes here.
+    let protected = Router::new()
+        .route("/", get(home))
+        .route("/logout", post(auth::logout))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_login,
+        ));
+
+    Router::new()
+        .merge(public)
+        .merge(protected)
+        // Outermost: CSRF check runs before login check.
+        .layer(middleware::from_fn(auth::csrf_origin_check))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

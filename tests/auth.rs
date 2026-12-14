@@ -1,0 +1,230 @@
+mod common;
+
+use axum::{Router, body::Body, http::Request, response::Response};
+use http_body_util::BodyExt;
+use miykost::auth;
+use tower::ServiceExt;
+
+async fn send(app: &Router, req: Request<Body>) -> Response {
+    app.clone().oneshot(req).await.unwrap()
+}
+
+async fn text(res: Response) -> String {
+    let b = res.into_body().collect().await.unwrap().to_bytes();
+    String::from_utf8(b.to_vec()).unwrap()
+}
+
+fn login_req(user: &str, pass: &str) -> Request<Body> {
+    Request::post("/login")
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(Body::from(format!("username={user}&password={pass}")))
+        .unwrap()
+}
+
+#[test]
+fn password_round_trip() {
+    let h = auth::hash_password("rahasia123").unwrap();
+    assert!(h.starts_with("$argon2"));
+    assert!(auth::verify_password("rahasia123", &h));
+    assert!(!auth::verify_password("salah", &h));
+    assert!(!auth::verify_password("rahasia123", "bukan-hash"));
+}
+
+#[tokio::test]
+async fn create_user_rejects_short_password() {
+    let (_app, pool) = common::test_app().await;
+    let mut conn = pool.acquire().await.unwrap();
+    assert!(
+        auth::create_user(&mut conn, "owner", "pendek")
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn unauthenticated_root_redirects_to_login() {
+    let (app, _pool) = common::test_app().await;
+    let res = send(&app, Request::get("/").body(Body::empty()).unwrap()).await;
+    assert_eq!(res.status(), 303);
+    assert_eq!(res.headers()["location"], "/login");
+}
+
+#[tokio::test]
+async fn htmx_request_gets_hx_redirect() {
+    let (app, _pool) = common::test_app().await;
+    let res = send(
+        &app,
+        Request::get("/")
+            .header("hx-request", "true")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(res.headers()["hx-redirect"], "/login");
+}
+
+#[tokio::test]
+async fn login_page_renders() {
+    let (app, _pool) = common::test_app().await;
+    let res = send(&app, Request::get("/login").body(Body::empty()).unwrap()).await;
+    assert_eq!(res.status(), 200);
+    assert!(text(res).await.contains("Masuk"));
+}
+
+#[tokio::test]
+async fn correct_login_sets_cookie_and_redirects() {
+    let (app, pool) = common::test_app().await;
+    let mut conn = pool.acquire().await.unwrap();
+    auth::create_user(&mut conn, "owner", "rahasia123")
+        .await
+        .unwrap();
+    drop(conn);
+    let res = send(&app, login_req("owner", "rahasia123")).await;
+    assert_eq!(res.status(), 303);
+    assert_eq!(res.headers()["location"], "/");
+    let sc = res.headers()["set-cookie"].to_str().unwrap();
+    assert!(sc.contains("miykost_session="));
+    assert!(sc.contains("HttpOnly"));
+    assert!(sc.contains("SameSite=Strict"));
+    assert!(sc.contains("Path=/"));
+    assert!(sc.contains("Max-Age=2592000"));
+    assert!(!sc.contains("Secure"));
+}
+
+#[tokio::test]
+async fn authenticated_root_ok() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    let res = send(
+        &app,
+        Request::get("/")
+            .header("cookie", &cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(res.status(), 200);
+}
+
+#[tokio::test]
+async fn wrong_password_shows_error() {
+    let (app, pool) = common::test_app().await;
+    let mut conn = pool.acquire().await.unwrap();
+    auth::create_user(&mut conn, "owner", "rahasia123")
+        .await
+        .unwrap();
+    drop(conn);
+    let res = send(&app, login_req("owner", "salahsalah")).await;
+    assert_eq!(res.status(), 200);
+    assert!(text(res).await.contains("Username atau password salah"));
+}
+
+#[tokio::test]
+async fn sixth_attempt_after_five_failures_is_blocked() {
+    let (app, pool) = common::test_app().await;
+    let mut conn = pool.acquire().await.unwrap();
+    auth::create_user(&mut conn, "owner", "rahasia123")
+        .await
+        .unwrap();
+    drop(conn);
+    for _ in 0..5 {
+        let res = send(&app, login_req("Owner", "salahsalah")).await;
+        assert!(text(res).await.contains("Username atau password salah"));
+    }
+    let res = send(&app, login_req("owner", "rahasia123")).await;
+    assert!(text(res).await.contains("Terlalu banyak percobaan"));
+}
+
+#[tokio::test]
+async fn logout_invalidates_session() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    let res = send(
+        &app,
+        Request::post("/logout")
+            .header("cookie", &cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(res.status(), 303);
+    let res = send(
+        &app,
+        Request::get("/")
+            .header("cookie", &cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(res.status(), 303);
+    assert_eq!(res.headers()["location"], "/login");
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+}
+
+#[tokio::test]
+async fn expired_session_is_rejected() {
+    let (app, pool) = common::test_app().await;
+    let cookie = common::login(&app, &pool).await;
+    sqlx::query("UPDATE sessions SET expires_at = '2000-01-01T00:00:00Z'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let res = send(
+        &app,
+        Request::get("/")
+            .header("cookie", &cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(res.status(), 303);
+}
+
+#[tokio::test]
+async fn cross_origin_post_is_forbidden_even_unauthenticated() {
+    let (app, _pool) = common::test_app().await;
+    let res = send(
+        &app,
+        Request::post("/login")
+            .header("host", "localhost:3000")
+            .header("origin", "https://evil.example")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::from("username=a&password=b"))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(res.status(), 403);
+}
+
+#[tokio::test]
+async fn same_origin_post_is_allowed() {
+    let (app, _pool) = common::test_app().await;
+    let res = send(
+        &app,
+        Request::post("/login")
+            .header("host", "localhost:3000")
+            .header("origin", "http://localhost:3000")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::from("username=a&password=b"))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(res.status(), 200);
+}
+
+#[tokio::test]
+async fn static_and_healthz_are_public() {
+    let (app, _pool) = common::test_app().await;
+    let res = send(&app, Request::get("/healthz").body(Body::empty()).unwrap()).await;
+    assert_eq!(res.status(), 200);
+    let res = send(
+        &app,
+        Request::get("/static/app.css").body(Body::empty()).unwrap(),
+    )
+    .await;
+    assert_eq!(res.status(), 200);
+}
