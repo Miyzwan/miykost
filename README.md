@@ -65,7 +65,7 @@ sudo -u miykost env DATABASE_URL='sqlite:///var/lib/miykost/miykost.db?mode=rwc'
 
 # 5. Caddy (HTTPS otomatis)
 sudo cp deploy/Caddyfile /etc/caddy/Caddyfile
-echo 'DOMAIN=kost.contoh.com' | sudo tee -a /etc/default/caddy   # atau set di unit Caddy
+sudo nano /etc/caddy/Caddyfile        # ganti kost.contoh.com dengan domain Anda
 sudo systemctl reload caddy
 ```
 

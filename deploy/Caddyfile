@@ -1,5 +1,5 @@
-# Caddy otomatis mengurus HTTPS (Let's Encrypt) dan meneruskan header Host asli.
-# Jalankan dengan: DOMAIN=kost.contoh.com caddy run --config /etc/caddy/Caddyfile
-{$DOMAIN} {
+# Ganti kost.contoh.com dengan domain Anda.
+# Caddy mengurus HTTPS (Let's Encrypt) otomatis dan meneruskan header Host asli.
+kost.contoh.com {
 	reverse_proxy 127.0.0.1:3000
 }
