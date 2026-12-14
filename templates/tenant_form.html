@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} - MiyKost{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if let Some(msg) = error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
+<form method="post" action="{{ action }}" class="stack">
+  <label>Nama
+    <input type="text" name="name" value="{{ name }}" required>
+  </label>
+  <label>Nomor HP
+    <input type="tel" name="phone" value="{{ phone }}">
+  </label>
+  <label>Kontak darurat
+    <input type="text" name="emergency_contact" value="{{ emergency_contact }}">
+  </label>
+  {% if is_new %}
+  <label>Tanggal masuk
+    <input type="date" name="check_in" value="{{ check_in }}" max="{{ today }}" required>
+  </label>
+  {% if show_bill %}
+  <label>Tagihan bulan pertama
+    <input type="text" inputmode="numeric" name="bill_amount" value="{{ bill_amount }}" required>
+  </label>
+  <label>Batas bayar
+    <input type="date" name="due_date" value="{{ due_date }}" required>
+  </label>
+  <p class="muted">Diabaikan jika tanggal masuk sebelum bulan mulai pencatatan.</p>
+  {% endif %}
+  {% endif %}
+  <button type="submit">Simpan</button>
+</form>
+<p><a href="/rooms/{{ room_id }}">Kembali</a></p>
+{% endblock %}

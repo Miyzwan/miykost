@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod home;
+pub mod rooms;
 pub mod setup;
 
 use crate::auth::LoginLimiter;
@@ -43,6 +44,22 @@ pub fn router(state: AppState) -> Router {
         .route("/", get(home::home))
         .route("/setup", get(setup::setup_form).post(setup::setup_save))
         .route("/rooms/{id}/pay-all", post(home::pay_all))
+        .route("/rooms", get(rooms::list).post(rooms::create))
+        .route("/rooms/{id}", get(rooms::detail).post(rooms::update))
+        .route(
+            "/rooms/{id}/tenants/new",
+            get(rooms::check_in_form).post(rooms::check_in),
+        )
+        .route("/rooms/{id}/payer", post(rooms::set_payer))
+        .route(
+            "/tenants/{id}/edit",
+            get(rooms::tenant_edit_form).post(rooms::tenant_edit),
+        )
+        .route(
+            "/tenants/{id}/checkout",
+            get(rooms::checkout_form).post(rooms::checkout),
+        )
+        .route("/tenants/past", get(rooms::past))
         .route("/logout", post(auth::logout))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),

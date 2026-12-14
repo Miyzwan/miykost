@@ -2,7 +2,7 @@ use super::{AppState, render};
 use crate::error::{AppError, AppResult};
 use crate::ledger::{self, Method, PayState};
 use crate::money::{Rupiah, format_rupiah};
-use crate::period::{Period, today_wib};
+use crate::period::{Period, format_date_id, today_wib};
 use crate::settings::Settings;
 use crate::{billing, rooms, settings, wa};
 use askama::Template;
@@ -12,7 +12,7 @@ use axum::{
     http::HeaderMap,
     response::{IntoResponse, Redirect, Response},
 };
-use chrono::{Datelike, NaiveDate};
+use chrono::NaiveDate;
 use serde::Deserialize;
 use sqlx::SqliteConnection;
 
@@ -49,11 +49,6 @@ struct HomeTemplate {
     count_unpaid: usize,
     count_late: usize,
     rows: Vec<RoomRow>,
-}
-
-/// `10 Desember 2026`.
-fn long_date(d: NaiveDate) -> String {
-    format!("{} {}", d.day(), Period::of(d).label())
 }
 
 async fn build_row(
@@ -109,7 +104,7 @@ async fn build_row(
                 &room.name,
                 &oldest.period.label(),
                 &format_rupiah(outstanding),
-                &long_date(oldest.due_date),
+                &format_date_id(oldest.due_date),
             );
             wa::wa_link(&p.phone, &text)
         }
@@ -210,7 +205,7 @@ pub struct PayForm {
     method: String,
 }
 
-fn is_busy(e: &sqlx::Error) -> bool {
+pub(super) fn is_busy(e: &sqlx::Error) -> bool {
     e.as_database_error()
         .and_then(|d| d.code())
         .is_some_and(|c| matches!(c.as_ref(), "5" | "6" | "261" | "517"))

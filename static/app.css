@@ -36,3 +36,8 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
 .badge-telat { background: #fef3f2; color: var(--danger); }
 .badge-belum, .badge-sebagian { background: #fffaeb; color: #b54708; }
 .badge-lunas { background: #ecfdf3; color: #067647; }
+.list-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.list-row:last-child { border-bottom: 0; }
+.radio-row { flex-direction: row; align-items: center; gap: 8px; }
+.radio-row input { width: auto; min-height: 0; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }

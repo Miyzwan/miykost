@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Penghuni Lama - MiyKost{% endblock %}
+{% block content %}
+<h1>Penghuni yang sudah keluar</h1>
+{% for t in tenants %}
+<div class="card">
+  <strong>{{ t.name }}</strong> <span class="muted">{{ t.phone }}</span>
+  <div class="muted"><a href="/rooms/{{ t.room_id }}">{{ t.room_name }}</a> &middot; {{ t.check_in }} - {{ t.check_out }}</div>
+</div>
+{% endfor %}
+{% if tenants.is_empty() %}<p class="muted">Belum ada.</p>{% endif %}
+<p><a href="/rooms">Kembali ke kamar</a></p>
+{% endblock %}

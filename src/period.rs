@@ -33,6 +33,11 @@ pub fn today_wib() -> NaiveDate {
     wib_date(Utc::now())
 }
 
+/// `14 Desember 2026`.
+pub fn format_date_id(d: NaiveDate) -> String {
+    format!("{} {}", d.day(), Period::of(d).label())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Period {
     pub year: i32,
