@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Pengeluaran - MiyKost{% endblock %}
+{% block content %}
+<h1>{% if id.is_some() %}Ubah pengeluaran{% else %}Tambah pengeluaran{% endif %}</h1>
+{% if let Some(msg) = error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
+<form method="post" action="{% if let Some(id) = id %}/expenses/{{ id }}/edit{% else %}/expenses/new{% endif %}" class="stack">
+  <label>Tanggal
+    <input type="date" name="spent_on" value="{{ date }}" max="{{ today }}" required>
+  </label>
+  <label>Kategori
+    <select name="category_id">
+      {% for c in categories %}
+      <option value="{{ c.id }}"{% if c.id == category_id %} selected{% endif %}>{{ c.name }}{% if !c.active %} (nonaktif){% endif %}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Jumlah
+    <input type="text" name="amount" value="{{ amount }}" inputmode="numeric" required>
+  </label>
+  <label>Catatan
+    <input type="text" name="note" value="{{ note }}">
+  </label>
+  <button type="submit">Simpan</button>
+</form>
+{% if let Some(id) = id %}
+<form method="post" action="/expenses/{{ id }}/delete" class="stack" onsubmit="return confirm('Hapus pengeluaran ini?')">
+  <button type="submit" class="danger">Hapus</button>
+</form>
+{% endif %}
+<p><a href="/expenses">Batal</a></p>
+{% endblock %}

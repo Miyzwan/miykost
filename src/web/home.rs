@@ -4,7 +4,7 @@ use crate::ledger::{self, Method, PayState};
 use crate::money::{Rupiah, format_rupiah};
 use crate::period::{Period, format_date_id, today_wib};
 use crate::settings::Settings;
-use crate::{billing, rooms, settings, wa};
+use crate::{billing, reports, rooms, settings, wa};
 use askama::Template;
 use axum::{
     Form,
@@ -125,34 +125,6 @@ async fn build_row(
     })
 }
 
-// Task 11 replaces the two helpers below with reports::month_report.
-async fn expenses_in(conn: &mut SqliteConnection, period: Period) -> AppResult<Rupiah> {
-    Ok(
-        sqlx::query_scalar("SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE spent_on LIKE ?1")
-            .bind(format!("{period}-%"))
-            .fetch_one(conn)
-            .await?,
-    )
-}
-
-/// Cash basis: payments received minus refunds paid out, this month.
-async fn cash_income_in(conn: &mut SqliteConnection, period: Period) -> AppResult<Rupiah> {
-    let pattern = format!("{period}-%");
-    let received: Rupiah = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(amount), 0) FROM payments WHERE received_on LIKE ?1",
-    )
-    .bind(&pattern)
-    .fetch_one(&mut *conn)
-    .await?;
-    let refunds: Rupiah = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(amount), 0) FROM settlements WHERE kind = 'refund' AND settled_on LIKE ?1",
-    )
-    .bind(&pattern)
-    .fetch_one(conn)
-    .await?;
-    Ok(received - refunds)
-}
-
 pub async fn home(State(state): State<AppState>) -> AppResult<Response> {
     let today = today_wib();
     let this = Period::of(today);
@@ -168,8 +140,7 @@ pub async fn home(State(state): State<AppState>) -> AppResult<Response> {
     let month_bills = ledger::bills_for_period(&mut conn, this).await?;
     let billed: Rupiah = month_bills.iter().map(|b| b.amount).sum();
     let received: Rupiah = month_bills.iter().map(|b| b.paid).sum();
-    let expenses = expenses_in(&mut conn, this).await?;
-    let net = cash_income_in(&mut conn, this).await? - expenses;
+    let report = reports::month_report(&mut conn, this).await?;
 
     let mut rows = Vec::new();
     for room in rooms::list_rooms(&mut conn).await? {
@@ -190,8 +161,8 @@ pub async fn home(State(state): State<AppState>) -> AppResult<Response> {
         billed: format_rupiah(billed),
         received: format_rupiah(received),
         outstanding: format_rupiah(total_outstanding),
-        expenses: format_rupiah(expenses),
-        net: format_rupiah(net),
+        expenses: format_rupiah(report.expense_total),
+        net: format_rupiah(report.net),
         count_paid,
         count_unpaid,
         count_late,

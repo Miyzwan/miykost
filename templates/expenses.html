@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Pengeluaran - MiyKost{% endblock %}
+{% block content %}
+<h1>Pengeluaran</h1>
+<p class="row">
+  <a href="/expenses?period={{ prev }}">&laquo;</a>
+  <strong>{{ label }}</strong>
+  <a href="/expenses?period={{ next }}">&raquo;</a>
+</p>
+<p><a href="/expenses/new" class="button">Tambah pengeluaran</a></p>
+<p>Total: <strong>{{ total }}</strong></p>
+{% if rows.is_empty() %}<p class="muted">Belum ada pengeluaran bulan ini.</p>{% else %}
+<table>
+  <thead><tr><th>Tanggal</th><th>Kategori</th><th>Jumlah</th><th></th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+    <tr>
+      <td>{{ row.date }}</td>
+      <td>{{ row.category }}{% if !row.note.is_empty() %}<br><span class="muted">{{ row.note }}</span>{% endif %}</td>
+      <td>{{ row.amount }}</td>
+      <td><a href="/expenses/{{ row.id }}/edit">Ubah</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

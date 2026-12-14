@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Laporan - MiyKost{% endblock %}
+{% block content %}
+<h1>Laporan</h1>
+<p class="row">
+  <a href="/reports?period={{ prev }}">&laquo;</a>
+  <strong>{{ label }}</strong>
+  <a href="/reports?period={{ next }}">&raquo;</a>
+</p>
+<p><a href="/reports.csv?period={{ period }}">Unduh CSV</a></p>
+
+<h2>Pemasukan (kas)</h2>
+<table>
+  <tbody>
+  {% for l in income %}<tr><td>{{ l.label }}</td><td>{{ l.amount }}</td></tr>{% endfor %}
+  <tr><td><strong>Total pemasukan</strong></td><td><strong>{{ income_total }}</strong></td></tr>
+  <tr><td>Pengembalian uang muka</td><td>{{ refunds_total }}</td></tr>
+  <tr><td><strong>Pemasukan bersih</strong></td><td><strong>{{ net_income }}</strong></td></tr>
+  </tbody>
+</table>
+
+<h2>Pengeluaran</h2>
+<table>
+  <tbody>
+  {% for l in expenses %}<tr><td>{{ l.label }}</td><td>{{ l.amount }}</td></tr>{% endfor %}
+  <tr><td><strong>Total pengeluaran</strong></td><td><strong>{{ expense_total }}</strong></td></tr>
+  </tbody>
+</table>
+
+<p><strong>Selisih: {{ net }}</strong></p>
+<p class="muted">Uang muka dipegang: {{ saldo_held }}</p>
+<p class="muted">Tagihan periode ini: {{ billed_total }}, dibayar {{ billed_paid }} dari {{ billed_total }}</p>
+
+<h2>Pembayaran diterima</h2>
+{% if payments.is_empty() %}<p class="muted">Belum ada pembayaran bulan ini.</p>{% else %}
+<table>
+  <thead><tr><th>Tanggal</th><th>Kamar</th><th>Jumlah</th><th>Metode</th></tr></thead>
+  <tbody>
+  {% for p in payments %}
+    <tr><td>{{ p.date }}</td><td>{{ p.room }}</td><td>{{ p.amount }}</td><td>{{ p.method }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

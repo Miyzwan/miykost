@@ -1,7 +1,9 @@
 pub mod auth;
 pub mod bills;
+pub mod expenses;
 pub mod home;
 pub mod payments;
+pub mod reports;
 pub mod rooms;
 pub mod setup;
 
@@ -73,6 +75,18 @@ pub fn router(state: AppState) -> Router {
         .route("/bills/{id}/edit", get(bills::edit_form))
         .route("/bills/{id}", post(bills::update))
         .route("/bills/{id}/void", post(bills::void))
+        .route("/expenses", get(expenses::list))
+        .route(
+            "/expenses/new",
+            get(expenses::new_form).post(expenses::create),
+        )
+        .route(
+            "/expenses/{id}/edit",
+            get(expenses::edit_form).post(expenses::update),
+        )
+        .route("/expenses/{id}/delete", post(expenses::delete))
+        .route("/reports", get(reports::report))
+        .route("/reports.csv", get(reports::csv))
         .route("/logout", post(auth::logout))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
