@@ -1,0 +1,23 @@
+[Unit]
+Description=MiyKost - manajemen kost
+After=network.target
+
+[Service]
+User=miykost
+Group=miykost
+WorkingDirectory=/var/lib/miykost
+ExecStart=/usr/local/bin/miykost serve
+Environment=DATABASE_URL=sqlite:///var/lib/miykost/miykost.db?mode=rwc
+Environment=BIND=127.0.0.1:3000
+Environment=COOKIE_SECURE=true
+Restart=always
+RestartSec=3
+
+# Hardening dasar
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/miykost /var/backups/miykost
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -22,8 +22,18 @@ async fn main() -> anyhow::Result<()> {
                 .ok_or_else(|| anyhow::anyhow!("usage: miykost create-user <username>"))?;
             return create_user(&pool, &username).await;
         }
+        Some("backup") => {
+            let dest = args
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("usage: miykost backup <dest_path>"))?;
+            db::backup(&pool, std::path::Path::new(&dest)).await?;
+            println!("backup written to {dest}");
+            return Ok(());
+        }
         Some(other) => {
-            anyhow::bail!("unknown command {other:?} (use: serve | create-user <username>)")
+            anyhow::bail!(
+                "unknown command {other:?} (use: serve | create-user <username> | backup <dest_path>)"
+            )
         }
     }
 

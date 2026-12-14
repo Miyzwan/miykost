@@ -229,6 +229,22 @@ async fn static_and_healthz_are_public() {
     )
     .await;
     assert_eq!(res.status(), 200);
+    assert_eq!(res.headers()["content-type"], "text/css; charset=utf-8");
+    assert_eq!(res.headers()["cache-control"], "public, max-age=86400");
+    let res = send(
+        &app,
+        Request::get("/static/htmx.min.js")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(res.status(), 200);
+    assert!(
+        res.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .contains("javascript")
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

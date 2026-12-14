@@ -12,13 +12,15 @@ use crate::auth::LoginLimiter;
 use crate::error::{AppError, AppResult};
 use askama::Template;
 use axum::{
-    Router, middleware,
-    response::Html,
+    Router,
+    http::header,
+    middleware,
+    response::{Html, IntoResponse},
     routing::{get, post},
 };
 use sqlx::SqlitePool;
 use std::sync::Arc;
-use tower_http::{services::ServeDir, trace::TraceLayer};
+use tower_http::trace::TraceLayer;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -38,11 +40,35 @@ async fn healthz() -> &'static str {
     "ok"
 }
 
+const APP_CSS: &str = include_str!("../../static/app.css");
+const HTMX_JS: &str = include_str!("../../static/htmx.min.js");
+
+async fn static_css() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "text/css; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        APP_CSS,
+    )
+}
+
+async fn static_js() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        HTMX_JS,
+    )
+}
+
 pub fn router(state: AppState) -> Router {
     let public = Router::new()
         .route("/healthz", get(healthz))
         .route("/login", get(auth::login_form).post(auth::login))
-        .nest_service("/static", ServeDir::new("static"));
+        .route("/static/app.css", get(static_css))
+        .route("/static/htmx.min.js", get(static_js));
 
     // Every route that needs a logged-in user goes here.
     let protected = Router::new()

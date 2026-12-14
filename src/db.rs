@@ -1,6 +1,7 @@
 use anyhow::Context;
 use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+use std::path::Path;
 use std::str::FromStr;
 
 /// Create the pool (foreign keys on, WAL) and run migrations.
@@ -19,4 +20,21 @@ pub async fn connect(url: &str) -> anyhow::Result<SqlitePool> {
     let pool = pool_options.connect_with(options).await?;
     sqlx::migrate!().run(&pool).await?;
     Ok(pool)
+}
+
+/// Write a consistent snapshot of the database to `dest` (`VACUUM INTO`).
+/// Refuses to overwrite an existing file.
+pub async fn backup(pool: &SqlitePool, dest: &Path) -> anyhow::Result<()> {
+    if dest.exists() {
+        anyhow::bail!("File tujuan sudah ada: {}", dest.display());
+    }
+    let dest_str = dest
+        .to_str()
+        .ok_or_else(|| anyhow::anyhow!("Path tujuan bukan UTF-8"))?;
+    sqlx::query("VACUUM INTO ?")
+        .bind(dest_str)
+        .execute(pool)
+        .await
+        .with_context(|| format!("Gagal membuat backup ke {}", dest.display()))?;
+    Ok(())
 }
