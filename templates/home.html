@@ -1,15 +1,33 @@
 {% extends "base.html" %}
 {% block title %}Beranda - MiyKost{% endblock %}
 {% block content %}
+<span class="eyebrow">Ringkasan</span>
 <h1>{{ period_label }}</h1>
-<div class="tiles">
-  <div class="tile"><span class="muted">Tagihan bulan ini</span><strong>{{ billed }}</strong></div>
-  <div class="tile"><span class="muted">Diterima</span><strong>{{ received }}</strong></div>
-  <div class="tile"><span class="muted">Sisa</span><strong>{{ outstanding }}</strong></div>
-  <div class="tile"><span class="muted">Pengeluaran</span><strong>{{ expenses }}</strong></div>
-  <div class="tile"><span class="muted">Selisih (kas)</span><strong>{{ net }}</strong></div>
+
+<section class="card summary" aria-label="Tagihan bulan ini">
+  <span class="label">Diterima bulan ini</span>
+  <span class="big">{{ received }}</span>
+  <span class="of">dari tagihan bulan ini {{ billed }} &middot; {{ progress }}%</span>
+  <div class="progress" role="progressbar" aria-label="Tagihan terbayar" aria-valuenow="{{ progress }}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{ progress }}%"></span></div>
+</section>
+
+<div class="stats">
+  <div class="stat"><span class="label">Sisa</span><strong>{{ outstanding }}</strong></div>
+  <div class="stat"><span class="label">Pengeluaran</span><strong>{{ expenses }}</strong></div>
+  <div class="stat"><span class="label">Selisih (kas)</span><strong>{{ net }}</strong></div>
 </div>
-<p class="muted">Lunas {{ count_paid }} &middot; Belum {{ count_unpaid }} &middot; Telat {{ count_late }}</p>
+
+<div class="counts" aria-label="Status kamar">
+  <span class="count is-ok">Lunas <b>{{ count_paid }}</b></span>
+  <span class="count is-warn">Belum <b>{{ count_unpaid }}</b></span>
+  <span class="count is-late">Telat <b>{{ count_late }}</b></span>
+</div>
+
 {% for row in rows %}{% include "_room_row.html" %}{% endfor %}
-{% if rows.is_empty() %}<p class="muted">Belum ada kamar. <a href="/rooms">Tambah kamar</a></p>{% endif %}
+{% if rows.is_empty() %}
+<div class="card empty">
+  <p>Belum ada kamar.</p>
+  <a class="btn" href="/rooms">Tambah kamar</a>
+</div>
+{% endif %}
 {% endblock %}

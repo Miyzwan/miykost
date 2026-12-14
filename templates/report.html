@@ -1,45 +1,61 @@
 {% extends "base.html" %}
 {% block title %}Laporan - MiyKost{% endblock %}
 {% block content %}
-<h1>Laporan</h1>
-<p class="row">
-  <a href="/reports?period={{ prev }}">&laquo;</a>
+<div class="page-head">
+  <h1>Laporan</h1>
+  <a href="/reports.csv?period={{ period }}" class="btn secondary btn-sm">
+    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
+    Unduh CSV</a>
+</div>
+<nav class="period-nav" aria-label="Pilih bulan">
+  <a href="/reports?period={{ prev }}" aria-label="Bulan sebelumnya"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
   <strong>{{ label }}</strong>
-  <a href="/reports?period={{ next }}">&raquo;</a>
-</p>
-<p><a href="/reports.csv?period={{ period }}">Unduh CSV</a></p>
+  <a href="/reports?period={{ next }}" aria-label="Bulan berikutnya"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a>
+</nav>
+
+<section class="card summary" aria-label="Selisih">
+  <span class="label">Selisih</span>
+  <span class="big">{{ net }}</span>
+  <span class="of">Pemasukan bersih {{ net_income }} &middot; Pengeluaran {{ expense_total }}</span>
+</section>
 
 <h2>Pemasukan (kas)</h2>
+<div class="table-wrap">
 <table>
   <tbody>
-  {% for l in income %}<tr><td>{{ l.label }}</td><td>{{ l.amount }}</td></tr>{% endfor %}
-  <tr><td><strong>Total pemasukan</strong></td><td><strong>{{ income_total }}</strong></td></tr>
-  <tr><td>Pengembalian uang muka</td><td>{{ refunds_total }}</td></tr>
-  <tr><td><strong>Pemasukan bersih</strong></td><td><strong>{{ net_income }}</strong></td></tr>
+  {% for l in income %}<tr><td>{{ l.label }}</td><td class="num">{{ l.amount }}</td></tr>{% endfor %}
+  <tr class="total"><td>Total pemasukan</td><td class="num">{{ income_total }}</td></tr>
+  <tr><td>Pengembalian uang muka</td><td class="num">{{ refunds_total }}</td></tr>
+  <tr class="total"><td>Pemasukan bersih</td><td class="num">{{ net_income }}</td></tr>
   </tbody>
 </table>
+</div>
 
 <h2>Pengeluaran</h2>
+<div class="table-wrap">
 <table>
   <tbody>
-  {% for l in expenses %}<tr><td>{{ l.label }}</td><td>{{ l.amount }}</td></tr>{% endfor %}
-  <tr><td><strong>Total pengeluaran</strong></td><td><strong>{{ expense_total }}</strong></td></tr>
+  {% for l in expenses %}<tr><td>{{ l.label }}</td><td class="num">{{ l.amount }}</td></tr>{% endfor %}
+  <tr class="total"><td>Total pengeluaran</td><td class="num">{{ expense_total }}</td></tr>
   </tbody>
 </table>
+</div>
 
-<p><strong>Selisih: {{ net }}</strong></p>
-<p class="muted">Uang muka dipegang (saat ini): {{ saldo_held }}</p>
-<p class="muted">Tagihan periode ini: {{ billed_total }}, dibayar {{ billed_paid }} dari {{ billed_total }}</p>
+<div class="card">
+  <div class="kv"><span class="muted">Uang muka dipegang (saat ini)</span><strong>{{ saldo_held }}</strong></div>
+  <div class="kv"><span class="muted">Tagihan periode ini</span><strong>{{ billed_total }}</strong></div>
+  <div class="kv"><span class="muted">Sudah dibayar</span><strong>{{ billed_paid }} dari {{ billed_total }}</strong></div>
+</div>
 
 <h2>Pembayaran diterima</h2>
-{% if payments.is_empty() %}<p class="muted">Belum ada pembayaran bulan ini.</p>{% else %}
-<table>
-  <thead><tr><th>Tanggal</th><th>Kamar</th><th>Jumlah</th><th>Metode</th></tr></thead>
-  <tbody>
+{% if payments.is_empty() %}<div class="card empty"><p>Belum ada pembayaran bulan ini.</p></div>{% else %}
+<div class="card">
   {% for p in payments %}
-    <tr><td>{{ p.date }}</td><td>{{ p.room }}</td><td>{{ p.amount }}</td><td>{{ p.method }}</td></tr>
+  <div class="list-row">
+    <div><strong>{{ p.room }}</strong><div class="muted">{{ p.date }} &middot; {{ p.method }}</div></div>
+    <div><strong class="num">{{ p.amount }}</strong></div>
+  </div>
   {% endfor %}
-  </tbody>
-</table>
+</div>
 {% endif %}
 {% endblock %}

@@ -2,23 +2,61 @@
 <html lang="id">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4f6f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b1214" media="(prefers-color-scheme: dark)">
   <title>{% block title %}MiyKost{% endblock %}</title>
-  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/app.css?v=2">
   <script src="/static/htmx.min.js" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <strong>MiyKost</strong>
-    <form method="post" action="/logout"><button type="submit" class="link">Keluar</button></form>
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
+        MiyKost
+      </a>
+      <nav class="nav" aria-label="Menu utama">
+        <a href="/" data-match="/">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <span>Beranda</span>
+        </a>
+        <a href="/rooms" data-match="/rooms /tenants /bills /payments">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg>
+          <span>Kamar</span>
+        </a>
+        <a href="/expenses" data-match="/expenses">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>
+          <span>Pengeluaran</span>
+        </a>
+        <a href="/reports" data-match="/reports">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+          <span>Laporan</span>
+        </a>
+        <a href="/settings" data-match="/settings /setup">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>
+          <span>Pengaturan</span>
+        </a>
+      </nav>
+      <form method="post" action="/logout">
+        <button type="submit" class="logout" aria-label="Keluar">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>
+          <span>Keluar</span>
+        </button>
+      </form>
+    </div>
   </header>
   <main class="container">{% block content %}{% endblock %}</main>
-  <nav class="bottom-nav">
-    <a href="/">Beranda</a>
-    <a href="/rooms">Kamar</a>
-    <a href="/expenses">Pengeluaran</a>
-    <a href="/reports">Laporan</a>
-    <a href="/settings">Pengaturan</a>
-  </nav>
+  <script>
+    (function () {
+      var path = location.pathname;
+      document.querySelectorAll('.nav a').forEach(function (a) {
+        var hit = a.dataset.match.split(' ').some(function (p) {
+          return p === '/' ? path === '/' : path === p || path.indexOf(p + '/') === 0 || path.indexOf(p + '.') === 0;
+        });
+        if (hit) a.setAttribute('aria-current', 'page');
+      });
+    })();
+  </script>
 </body>
 </html>

@@ -23,14 +23,14 @@
     <label>Harga 3 orang
       <input type="text" name="price_3" value="{{ price_3 }}" inputmode="numeric" required>
     </label>
-    <p class="muted">Perubahan harga berlaku mulai tagihan berikutnya.</p>
+    <p class="note">Perubahan harga berlaku mulai tagihan berikutnya.</p>
     <label>Tanggal batas bayar (1-28)
       <input type="number" name="due_day" value="{{ due_day }}" min="1" max="28" inputmode="numeric" required>
     </label>
     <label>Template pesan WhatsApp
       <textarea name="wa_template" rows="4" required>{{ wa_template }}</textarea>
     </label>
-    <p class="muted">Isian yang bisa dipakai: {nama} {kamar} {bulan} {sisa} {batas}</p>
+    <p class="note">Isian yang bisa dipakai: {nama} {kamar} {bulan} {sisa} {batas}</p>
     <button type="submit">Simpan</button>
   </form>
 </section>
@@ -43,11 +43,11 @@
   <div class="list-row">
     <span>{{ c.name }}{% if !c.active %} <span class="muted">(nonaktif)</span>{% endif %}</span>
     <form method="post" action="/settings/categories/{{ c.id }}/toggle">
-      <button type="submit" class="secondary">{% if c.active %}Nonaktifkan{% else %}Aktifkan{% endif %}</button>
+      <button type="submit" class="secondary btn-sm">{% if c.active %}Nonaktifkan{% else %}Aktifkan{% endif %}</button>
     </form>
   </div>
   {% endfor %}
-  <form method="post" action="/settings/categories" class="stack">
+  <form method="post" action="/settings/categories" class="stack mt">
     <label>Kategori baru
       <input type="text" name="name" value="{{ new_category }}" required>
     </label>

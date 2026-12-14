@@ -3,7 +3,7 @@
 {% block content %}
 <h1>{% if id.is_some() %}Ubah pengeluaran{% else %}Tambah pengeluaran{% endif %}</h1>
 {% if let Some(msg) = error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
-<form method="post" action="{% if let Some(id) = id %}/expenses/{{ id }}/edit{% else %}/expenses/new{% endif %}" class="stack">
+<form method="post" action="{% if let Some(id) = id %}/expenses/{{ id }}/edit{% else %}/expenses/new{% endif %}" class="card stack">
   <label>Tanggal
     <input type="date" name="spent_on" value="{{ date }}" max="{{ today }}" required>
   </label>
@@ -20,12 +20,12 @@
   <label>Catatan
     <input type="text" name="note" value="{{ note }}">
   </label>
-  <button type="submit">Simpan</button>
+  <button type="submit" class="btn-block">Simpan</button>
 </form>
 {% if let Some(id) = id %}
 <form method="post" action="/expenses/{{ id }}/delete" class="stack" onsubmit="return confirm('Hapus pengeluaran ini?')">
   <button type="submit" class="danger">Hapus</button>
 </form>
 {% endif %}
-<p><a href="/expenses">Batal</a></p>
+<p><a class="back" href="/expenses"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg> Batal</a></p>
 {% endblock %}

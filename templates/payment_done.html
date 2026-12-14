@@ -17,7 +17,7 @@
   {% endfor %}
   {% endif %}
   {% if lunas.is_empty() && sebagian.is_empty() %}<p class="muted">Tidak ada tagihan yang terpengaruh; seluruhnya masuk saldo kamar.</p>{% endif %}
-  <p>Saldo kamar: <strong>{{ balance }}</strong></p>
+  <div class="kv mt"><span class="muted">Saldo kamar</span><strong>{{ balance }}</strong></div>
 </div>
-<p><a class="btn" href="/rooms/{{ room_id }}">Kembali ke kamar</a></p>
+<p><a class="btn btn-block" href="/rooms/{{ room_id }}">Kembali ke kamar</a></p>
 {% endblock %}

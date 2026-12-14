@@ -8,11 +8,11 @@
   <p>Penghuni saat ini: <strong>{{ tenant_count }}</strong></p>
   <p><a href="/rooms">Atur kamar dan penghuni</a></p>
 </div>
-<form method="post" action="/setup" class="stack">
+<form method="post" action="/setup" class="card stack">
   <label>Bulan mulai pencatatan
     <input type="month" name="start_period" value="{{ default_period }}" min="{{ min_period }}" max="{{ max_period }}" required>
   </label>
-  <p class="muted">Tagihan dibuat otomatis mulai bulan ini. Akan dibuat {{ bill_count }} tagihan untuk bulan ini (bulan sebelumnya menambah tagihan per bulan).</p>
-  <button type="submit">Mulai</button>
+  <p class="note">Tagihan dibuat otomatis mulai bulan ini. Akan dibuat {{ bill_count }} tagihan untuk bulan ini (bulan sebelumnya menambah tagihan per bulan).</p>
+  <button type="submit" class="btn-block">Mulai</button>
 </form>
 {% endblock %}

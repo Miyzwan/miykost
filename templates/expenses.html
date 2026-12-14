@@ -2,26 +2,32 @@
 {% block title %}Pengeluaran - MiyKost{% endblock %}
 {% block content %}
 <h1>Pengeluaran</h1>
-<p class="row">
-  <a href="/expenses?period={{ prev }}">&laquo;</a>
+<nav class="period-nav" aria-label="Pilih bulan">
+  <a href="/expenses?period={{ prev }}" aria-label="Bulan sebelumnya"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
   <strong>{{ label }}</strong>
-  <a href="/expenses?period={{ next }}">&raquo;</a>
-</p>
-<p><a href="/expenses/new" class="button">Tambah pengeluaran</a></p>
-<p>Total: <strong>{{ total }}</strong></p>
-{% if rows.is_empty() %}<p class="muted">Belum ada pengeluaran bulan ini.</p>{% else %}
-<table>
-  <thead><tr><th>Tanggal</th><th>Kategori</th><th>Jumlah</th><th></th></tr></thead>
-  <tbody>
+  <a href="/expenses?period={{ next }}" aria-label="Bulan berikutnya"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a>
+</nav>
+<div class="card total-line">
+  <span class="muted">Total bulan ini</span>
+  <strong>{{ total }}</strong>
+</div>
+<p><a href="/expenses/new" class="btn btn-block">
+  <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+  Tambah pengeluaran</a></p>
+{% if rows.is_empty() %}<div class="card empty"><p>Belum ada pengeluaran bulan ini.</p></div>{% else %}
+<div class="card">
   {% for row in rows %}
-    <tr>
-      <td>{{ row.date }}</td>
-      <td>{{ row.category }}{% if !row.note.is_empty() %}<br><span class="muted">{{ row.note }}</span>{% endif %}</td>
-      <td>{{ row.amount }}</td>
-      <td><a href="/expenses/{{ row.id }}/edit">Ubah</a></td>
-    </tr>
+  <div class="list-row">
+    <div>
+      <strong>{{ row.category }}</strong>
+      <div class="muted">{{ row.date }}{% if !row.note.is_empty() %} &middot; {{ row.note }}{% endif %}</div>
+    </div>
+    <div>
+      <strong class="num">{{ row.amount }}</strong>
+      <div><a href="/expenses/{{ row.id }}/edit" class="link-sm">Ubah</a></div>
+    </div>
+  </div>
   {% endfor %}
-  </tbody>
-</table>
+</div>
 {% endif %}
 {% endblock %}

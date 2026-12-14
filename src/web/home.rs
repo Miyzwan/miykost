@@ -50,6 +50,8 @@ struct HomeTemplate {
     count_paid: usize,
     count_unpaid: usize,
     count_late: usize,
+    /// Share of this month's billed amount already paid, 0-100.
+    progress: u8,
     rows: Vec<RoomRow>,
 }
 
@@ -178,9 +180,17 @@ pub async fn home(State(state): State<AppState>) -> AppResult<Response> {
         count_paid,
         count_unpaid,
         count_late,
+        progress: progress_pct(received, billed),
         rows,
     })?
     .into_response())
+}
+
+fn progress_pct(paid: Rupiah, billed: Rupiah) -> u8 {
+    if billed <= 0 {
+        return 0;
+    }
+    (paid.clamp(0, billed) * 100 / billed) as u8
 }
 
 #[derive(Deserialize)]
@@ -255,5 +265,19 @@ pub async fn pay_all(
             row_response(&mut conn, room_id, htmx, Some(msg)).await
         }
         Err(e) => Err(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::progress_pct;
+
+    #[test]
+    fn progress_is_clamped_percentage() {
+        assert_eq!(progress_pct(0, 0), 0);
+        assert_eq!(progress_pct(1_500_000, 3_050_000), 49);
+        assert_eq!(progress_pct(3_050_000, 3_050_000), 100);
+        assert_eq!(progress_pct(4_000_000, 3_050_000), 100);
+        assert_eq!(progress_pct(-10, 100), 0);
     }
 }

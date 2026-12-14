@@ -1,12 +1,15 @@
 <div class="card room-row" id="room-{{ row.room_id }}">
   <div class="row-head">
-    <div><a href="/rooms/{{ row.room_id }}"><strong>{{ row.name }}</strong></a> <span class="muted">{{ row.payer }}</span></div>
+    <div class="row-title">
+      <a href="/rooms/{{ row.room_id }}">{{ row.name }}</a>
+      <div class="row-sub">{% if row.payer.is_empty() %}Kosong{% else %}{{ row.payer }}{% endif %}</div>
+    </div>
     <span class="badge {{ row.badge_class }}">{{ row.badge }}</span>
   </div>
-  {% if let Some(msg) = row.error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
-  <div class="row-money muted">
-    Bulan ini: {{ row.amount }}
-    {% if row.outstanding > 0 %} &middot; Sisa: <strong>{{ row.outstanding_text }}</strong>{% endif %}
+  {% if let Some(msg) = row.error %}<p class="error row-error" role="alert">{{ msg }}</p>{% endif %}
+  <div class="row-money">
+    <span>Bulan ini <strong>{{ row.amount }}</strong></span>
+    {% if row.outstanding > 0 %}<span class="due">Sisa <strong>{{ row.outstanding_text }}</strong></span>{% endif %}
   </div>
   {% if row.outstanding > 0 %}
   <div class="row-actions">
@@ -14,13 +17,16 @@
       <summary class="btn">Lunas</summary>
       <form method="post" action="/rooms/{{ row.room_id }}/pay-all" class="method-picker"
             hx-post="/rooms/{{ row.room_id }}/pay-all" hx-target="#room-{{ row.room_id }}" hx-swap="outerHTML">
-        <button type="submit" name="method" value="cash">Tunai</button>
-        <button type="submit" name="method" value="transfer">Transfer</button>
-        <button type="submit" name="method" value="qris">QRIS</button>
+        <button type="submit" name="method" value="cash" class="secondary">Tunai</button>
+        <button type="submit" name="method" value="transfer" class="secondary">Transfer</button>
+        <button type="submit" name="method" value="qris" class="secondary">QRIS</button>
       </form>
     </details>
     {% if let Some(link) = row.wa_link %}
-    <a class="btn secondary" href="{{ link }}" target="_blank" rel="noopener">Ingatkan WA</a>
+    <a class="btn secondary" href="{{ link }}" target="_blank" rel="noopener">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+      Ingatkan WA
+    </a>
     {% endif %}
   </div>
   {% endif %}

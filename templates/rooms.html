@@ -4,27 +4,29 @@
 <h1>Kamar</h1>
 {% if let Some(msg) = error %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
 {% for r in rows %}
-<a class="card room-row" href="/rooms/{{ r.id }}" style="display:block;color:inherit;text-decoration:none">
+<a class="card room-row" href="/rooms/{{ r.id }}">
   <div class="row-head">
-    <strong>{{ r.name }}</strong>
-    <span class="muted">{{ r.occupants }}/3{% if !r.active %} &middot; nonaktif{% endif %}</span>
+    <div class="row-title">
+      <strong>{{ r.name }}</strong>
+      <div class="row-sub">{% if r.payer.is_empty() %}Kosong{% else %}Penanggung jawab: {{ r.payer }}{% endif %}</div>
+    </div>
+    <span class="badge badge-plain">{{ r.occupants }}/3{% if !r.active %} &middot; nonaktif{% endif %}</span>
   </div>
-  <div class="row-money muted">
-    {% if r.payer.is_empty() %}Kosong{% else %}Penanggung jawab: {{ r.payer }}{% endif %}
-    &middot; Saldo: {{ r.balance }}
-  </div>
+  <div class="row-money"><span>Saldo <strong>{{ r.balance }}</strong></span></div>
 </a>
 {% endfor %}
-{% if rows.is_empty() %}<p class="muted">Belum ada kamar.</p>{% endif %}
+{% if rows.is_empty() %}<div class="card empty"><p>Belum ada kamar. Tambahkan kamar pertama di bawah.</p></div>{% endif %}
+
 <h2>Tambah kamar</h2>
-<form method="post" action="/rooms" class="stack">
+<form method="post" action="/rooms" class="card stack">
   <label>Nama kamar
-    <input type="text" name="name" value="{{ name }}" required>
+    <input type="text" name="name" value="{{ name }}" placeholder="Contoh: Kamar 01" required>
   </label>
   <label>Catatan
     <input type="text" name="note" value="{{ note }}">
   </label>
-  <button type="submit">Tambah</button>
+  <button type="submit">Tambah kamar</button>
 </form>
-<p><a href="/tenants/past">Penghuni yang sudah keluar</a></p>
+<p><a class="back" href="/tenants/past">Penghuni yang sudah keluar
+  <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a></p>
 {% endblock %}
