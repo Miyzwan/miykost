@@ -68,7 +68,9 @@ async fn login_page_renders() {
     let (app, _pool) = common::test_app().await;
     let res = send(&app, Request::get("/login").body(Body::empty()).unwrap()).await;
     assert_eq!(res.status(), 200);
-    assert!(text(res).await.contains("Masuk"));
+    let page = text(res).await;
+    assert!(page.contains("Masuk"));
+    assert!(page.contains(r#"href="/static/images/favicon.png""#));
 }
 
 #[tokio::test]
@@ -245,6 +247,17 @@ async fn static_and_healthz_are_public() {
             .unwrap()
             .contains("javascript")
     );
+    let res = send(
+        &app,
+        Request::get("/static/images/favicon.png")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(res.headers()["content-type"], "image/png");
+    let icon = res.into_body().collect().await.unwrap().to_bytes();
+    assert!(icon.starts_with(b"\x89PNG\r\n\x1a\n"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

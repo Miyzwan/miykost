@@ -79,6 +79,7 @@ async fn static_image(
     axum::extract::Path(name): axum::extract::Path<String>,
 ) -> axum::response::Response {
     let bytes: &[u8] = match name.as_str() {
+        "favicon.png" => include_bytes!("../../static/images/favicon.png"),
         "kost.webp" => include_bytes!("../../static/images/kost.webp"),
         "keys.webp" => include_bytes!("../../static/images/keys.webp"),
         "login-botanical.webp" => include_bytes!("../../static/images/login-botanical.webp"),
@@ -88,9 +89,14 @@ async fn static_image(
         "report-bars.webp" => include_bytes!("../../static/images/report-bars.webp"),
         _ => return axum::http::StatusCode::NOT_FOUND.into_response(),
     };
+    let content_type = if name.ends_with(".png") {
+        "image/png"
+    } else {
+        "image/webp"
+    };
     (
         [
-            (header::CONTENT_TYPE, "image/webp"),
+            (header::CONTENT_TYPE, content_type),
             (header::CACHE_CONTROL, "public, max-age=86400"),
         ],
         bytes,
