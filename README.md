@@ -82,6 +82,112 @@ Bila memakai Nginx, tambahkan `proxy_set_header Host $host;`.
 Cek: `curl https://kost.contoh.com/healthz` harus mengembalikan `ok`.
 Log: `journalctl -u miykost -f`.
 
+## Deploy otomatis (GitHub Actions)
+
+- `.github/workflows/ci.yml` menjalankan format, clippy, semua test dan `cargo audit`. Ia
+  jalan di setiap pull request, setiap push ke branch selain `main`, dan tiap Senin pagi.
+- `.github/workflows/deploy.yml` jalan di setiap push ke `main`:
+  1. CI dijalankan dulu.
+  2. Bila lolos, program dibuild di server GitHub (Ubuntu 24.04) lalu dikirim lewat SSH.
+  3. Di VPS, `miykost-deploy` menghentikan layanan, mem-backup database, memasang
+     versi baru, lalu menjalankannya dan mengecek `/healthz`.
+  4. Bila gagal, versi lama dan databasenya dipulihkan otomatis.
+
+VPS tidak perlu Rust dan tidak ikut menanggung beban build. Yang diperbarui otomatis
+hanya programnya. Perubahan pada `miykost.service`, `Caddyfile`, `backup.sh` atau
+`miykost-deploy.sh` tetap dipasang manual.
+
+**Syarat:** bagian [Deploy](#deploy) di atas sudah dijalankan sekali: user `miykost`,
+layanan systemd dan Caddy.
+
+### Setup sekali
+
+1. **Di VPS**, pastikan `uname -m` menghasilkan `x86_64`. Kalau `aarch64`, ganti
+   `runs-on` di `deploy.yml` menjadi `ubuntu-24.04-arm`.
+
+2. **Di VPS**, pasang skrip deploy dan buat user `deploy`. User ini hanya boleh
+   menjalankan skrip itu sebagai root, tidak bisa yang lain:
+
+   ```sh
+   sudo install -o root -g root -m 755 deploy/miykost-deploy.sh /usr/local/sbin/miykost-deploy
+   sudo adduser --disabled-password --gecos "" deploy
+   echo 'deploy ALL=(root) NOPASSWD: /usr/local/sbin/miykost-deploy' > /tmp/miykost-deploy.sudoers
+   sudo visudo -cf /tmp/miykost-deploy.sudoers && \
+     sudo install -o root -g root -m 440 /tmp/miykost-deploy.sudoers /etc/sudoers.d/miykost-deploy
+   rm /tmp/miykost-deploy.sudoers
+   ```
+
+3. **Di Mac**, buat kunci SSH khusus deploy. Jangan pakai kunci pribadimu:
+
+   ```sh
+   ssh-keygen -t ed25519 -N "" -C github-deploy-miykost -f ~/.ssh/miykost_deploy
+   cat ~/.ssh/miykost_deploy.pub
+   ```
+
+4. **Di VPS**, daftarkan public key tadi. `restrict,command=...` membuat kunci ini
+   hanya bisa menjalankan skrip deploy, tanpa shell dan tanpa forwarding:
+
+   ```sh
+   sudo install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
+   echo 'restrict,command="sudo /usr/local/sbin/miykost-deploy" ssh-ed25519 AAAA...ISI-PUBLIC-KEY... github-deploy-miykost' \
+     | sudo tee /home/deploy/.ssh/authorized_keys >/dev/null
+   sudo chown deploy:deploy /home/deploy/.ssh/authorized_keys
+   sudo chmod 600 /home/deploy/.ssh/authorized_keys
+   ```
+
+5. **Di VPS**, ambil baris `known_hosts`. GitHub memakainya untuk memastikan ia
+   tersambung ke VPS-mu dan bukan ke server palsu. Ganti `IP_VPS` dengan IP publik
+   atau domain yang akan dipakai di `DEPLOY_HOST`:
+
+   ```sh
+   awk -v h=IP_VPS '{print h, $1, $2}' /etc/ssh/ssh_host_ed25519_key.pub
+   ```
+
+6. **Di GitHub**, buka Settings → Environments → New environment, beri nama
+   `production`, lalu tambahkan tiga secret:
+
+   | Secret | Isi |
+   |---|---|
+   | `DEPLOY_HOST` | IP publik atau domain VPS |
+   | `DEPLOY_SSH_KEY` | seluruh isi `~/.ssh/miykost_deploy`, yaitu private key-nya |
+   | `DEPLOY_KNOWN_HOSTS` | baris dari langkah 5 |
+
+   Kalau ingin menyetujui setiap deploy secara manual, aktifkan *Required reviewers*
+   di environment ini.
+
+   Setelah tersimpan di GitHub, private key di Mac boleh dihapus
+   (`rm ~/.ssh/miykost_deploy`).
+
+7. **Tes kunci dari Mac.** Perintah ini sengaja mengirim program kosong, jadi layanan
+   tidak disentuh. Hasilnya harus `GAGAL: ukuran biner tidak wajar (0 byte)`, yang
+   berarti kunci bisa masuk tapi hanya bisa menjalankan skrip deploy:
+
+   ```sh
+   ssh -i ~/.ssh/miykost_deploy deploy@IP_VPS < /dev/null
+   ```
+
+8. Buka tab **Actions → Deploy → Run workflow** untuk deploy pertama. Setelah itu,
+   setiap push ke `main` otomatis ter-deploy.
+
+**Port SSH:** IP server GitHub berubah-ubah, jadi port 22 harus terbuka untuk umum.
+Pastikan login dengan password mati. Perintah
+`sudo sshd -T | grep -E '^(passwordauthentication|permitrootlogin)'` harus menampilkan
+`no` untuk keduanya.
+
+**Kembali ke versi sebelumnya secara manual.** Setiap deploy menyimpan program lama di
+`/usr/local/bin/miykost.prev` dan lima backup database terakhir di
+`/var/backups/miykost/predeploy-*.db`:
+
+```sh
+sudo systemctl stop miykost
+sudo install -m 755 /usr/local/bin/miykost.prev /usr/local/bin/miykost
+sudo systemctl start miykost
+```
+
+Kalau versi baru menambah migrasi database, versi lama mungkin menolak jalan. Pulihkan
+juga database dari `predeploy-*.db` yang terbaru, dengan cara seperti di
+[Restore](#restore).
+
 ## Backup
 
 Perintah backup membuat salinan konsisten database (`VACUUM INTO`) dan menolak

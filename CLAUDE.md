@@ -28,6 +28,12 @@ cargo test
 cargo build --release
 ```
 
+CI and deploy run on GitHub Actions.
+- `.github/workflows/ci.yml` runs fmt, clippy, the tests and `cargo audit`.
+- `.github/workflows/deploy.yml` runs on every push to `main`. It reuses CI, builds on Ubuntu 24.04 and pipes the binary over SSH to `deploy/miykost-deploy.sh` on the VPS. That script stops the service, backs up the DB, installs the binary, checks `/healthz`, and rolls back if the check fails.
+- Both workflows pin `RUST_TOOLCHAIN`. Bump it in both files when the local Rust version changes.
+- Setup is in the README section "Deploy otomatis".
+
 ## Architecture
 
 - **Domain modules** (`src/*.rs`) hold all business logic. Their functions take `&mut SqliteConnection` and return `AppResult<T>`. They do not depend on HTTP.

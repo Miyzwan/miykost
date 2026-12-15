@@ -1,0 +1,80 @@
+# Deploy otomatis ke VPS setiap push ke main, hanya bila CI lolos.
+# Build di server GitHub (Ubuntu 24.04, sama dengan VPS), lalu biner dikirim lewat SSH.
+# Di VPS, kunci SSH user `deploy` hanya bisa menjalankan /usr/local/sbin/miykost-deploy
+# (lihat deploy/miykost-deploy.sh dan bagian "Deploy otomatis" di README).
+#
+# Secrets (Settings > Environments > production):
+#   DEPLOY_HOST         IP atau domain VPS
+#   DEPLOY_SSH_KEY      private key khusus deploy
+#   DEPLOY_KNOWN_HOSTS  baris known_hosts VPS (mencegah server palsu)
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # deploy ulang manual dari tab Actions
+
+permissions:
+  contents: read
+
+# Jangan pernah ada dua deploy bersamaan; deploy yang sedang jalan tidak dibatalkan.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  RUST_TOOLCHAIN: "1.100.1"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Build dan deploy ke VPS
+    needs: ci
+    runs-on: ubuntu-24.04 # glibc sama dengan VPS (Ubuntu 24.04)
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Pasang Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Kirim ke VPS
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          for v in DEPLOY_HOST DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            if [ -z "${!v}" ]; then echo "::error::Secret $v belum diisi"; exit 1; fi
+          done
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
+          echo "Deploy commit $GITHUB_SHA"
+          # Perintah di VPS sudah dikunci oleh authorized_keys; biner dikirim lewat stdin.
+          ssh -i ~/.ssh/deploy_key \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            -o ConnectTimeout=20 \
+            deploy@"$DEPLOY_HOST" < target/release/miykost
+
+      - name: Hapus kunci SSH dari runner
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
